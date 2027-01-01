@@ -1,0 +1,162 @@
+/// Data-driven catalog of Windows registry tweaks.
+namespace tweaks
+
+
+pub struct TweakDef {
+    pub cat: str = ""
+    pub title: str = ""
+    pub desc: str = ""
+    pub hive: u64 = 0u64
+    pub path: str = ""
+    pub value: str = ""
+    pub kind: u8 = 0u8
+    pub on_dw: u64 = 1u64
+    pub off_dw: u64 = 0u64
+    pub on_txt: str = ""
+    pub off_txt: str = ""
+    pub admin: bool = false
+}
+
+const ADV: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"
+const CDM: str = "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager"
+const PERSONALIZE: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
+const SEARCH: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Search"
+const HKCU_POL_EXPLORER: str = "Software\\Policies\\Microsoft\\Windows\\Explorer"
+const HKLM_POL_SEARCH: str = "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search"
+
+fn dw(cat: str, title: str, desc: str, hive: u64, path: str, value: str, on_dw: u64, off_dw: u64, admin: bool) -> TweakDef {
+    let t = TweakDef {}
+    t.cat = cat.clone()
+    t.title = title.clone()
+    t.desc = desc.clone()
+    t.hive = hive
+    t.path = path.clone()
+    t.value = value.clone()
+    t.kind = 0u8
+    t.on_dw = on_dw
+    t.off_dw = off_dw
+    t.admin = admin
+    t
+}
+
+fn txt(cat: str, title: str, desc: str, hive: u64, path: str, value: str, on_txt: str, off_txt: str, admin: bool) -> TweakDef {
+    let t = TweakDef {}
+    t.cat = cat.clone()
+    t.title = title.clone()
+    t.desc = desc.clone()
+    t.hive = hive
+    t.path = path.clone()
+    t.value = value.clone()
+    t.kind = 1u8
+    t.on_txt = on_txt.clone()
+    t.off_txt = off_txt.clone()
+    t.admin = admin
+    t
+}
+
+pub fn catalog() -> Vec<TweakDef> {
+    let v = Vec.new<TweakDef>()
+
+    // ---- Ads & Suggestions ----
+    v.push(dw("Ads & Suggestions", "Disable Start menu suggestions", "Stops Windows from showing suggested apps and content in the Start menu.", win.HKCU, CDM, "SubscribedContent-338388Enabled", 0u64, 1u64, false))
+    v.push(dw("Ads & Suggestions", "Disable Settings app suggestions", "Removes suggested content cards inside the Settings app.", win.HKCU, CDM, "SubscribedContent-338393Enabled", 0u64, 1u64, false))
+    v.push(dw("Ads & Suggestions", "Disable Windows welcome experience", "Stops the 'Let's finish setting up your device' screen after updates.", win.HKCU, CDM, "SubscribedContent-310093Enabled", 0u64, 1u64, false))
+    v.push(dw("Ads & Suggestions", "Disable lock screen tips", "Removes Spotlight tips and fun facts from the lock screen.", win.HKCU, CDM, "RotatingLockScreenOverlayEnabled", 0u64, 1u64, false))
+    v.push(dw("Ads & Suggestions", "Disable lock screen ads", "Turns off promotional content on the lock screen.", win.HKCU, CDM, "SubscribedContent-338387Enabled", 0u64, 1u64, false))
+    v.push(dw("Ads & Suggestions", "Disable Settings pane suggestions", "Stops suggested tiles in the Settings home page.", win.HKCU, CDM, "SystemPaneSuggestionsEnabled", 0u64, 1u64, false))
+    v.push(dw("Ads & Suggestions", "Disable pre-installed app suggestions", "Stops Windows recommending pre-installed apps.", win.HKCU, CDM, "PreInstalledAppsEnabled", 0u64, 1u64, false))
+    v.push(dw("Ads & Suggestions", "Disable OEM app suggestions", "Stops manufacturer app promotions.", win.HKCU, CDM, "OemPreInstalledAppsEnabled", 0u64, 1u64, false))
+    v.push(dw("Ads & Suggestions", "Disable silent app installs", "Prevents Windows from silently installing suggested apps.", win.HKCU, CDM, "SilentInstalledAppsEnabled", 0u64, 1u64, false))
+    v.push(dw("Ads & Suggestions", "Disable post-update welcome screen", "Skips the soft landing page shown after feature updates.", win.HKCU, CDM, "SoftLandingEnabled", 0u64, 1u64, false))
+    v.push(dw("Ads & Suggestions", "Disable Settings tips", "Turns off inline tips inside Settings.", win.HKCU, CDM, "SubscribedContent-338389Enabled", 0u64, 1u64, false))
+    v.push(dw("Ads & Suggestions", "Disable lock screen notifications", "Hides toast notifications above the lock screen.", win.HKCU, "Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings", "NOC_GLOBAL_SETTING_ALLOW_TOASTS_ABOVE_LOCK", 0u64, 1u64, false))
+    v.push(dw("Ads & Suggestions", "Disable online tips in Settings", "Stops Settings from fetching online help and suggestions.", win.HKCU, "Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement", "ScoobeSystemSettingEnabled", 0u64, 1u64, false))
+    v.push(dw("Ads & Suggestions", "Disable Start menu recommendations", "Hides recommended files and tips in the Windows 11 Start menu.", win.HKCU, ADV, "Start_IrisRecommendations", 0u64, 1u64, false))
+    v.push(dw("Ads & Suggestions", "Disable Start menu account notifications", "Stops account and OneDrive nudges in the Start menu.", win.HKCU, ADV, "Start_AccountNotifications", 0u64, 1u64, false))
+
+    // ---- Privacy ----
+    v.push(dw("Privacy", "Disable advertising ID", "Stops apps from using your advertising ID for tailored ads.", win.HKCU, "Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo", "Enabled", 0u64, 1u64, false))
+    v.push(dw("Privacy", "Disable feedback requests", "Prevents Windows from asking for feedback.", win.HKCU, "Software\\Microsoft\\Siuf\\Rules", "NumberOfSIUFInPeriod", 0u64, 1u64, false))
+    v.push(txt("Privacy", "Block location access", "Denies system-wide access to location.", win.HKLM, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location", "Value", "Deny", "Allow", true))
+    v.push(txt("Privacy", "Block camera access", "Denies system-wide access to the camera.", win.HKLM, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\webcam", "Value", "Deny", "Allow", true))
+    v.push(txt("Privacy", "Block microphone access", "Denies system-wide access to the microphone.", win.HKLM, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone", "Value", "Deny", "Allow", true))
+    v.push(dw("Privacy", "Disable activity history feed", "Turns off the timeline / activity feed policy.", win.HKLM, "SOFTWARE\\Policies\\Microsoft\\Windows\\System", "EnableActivityFeed", 0u64, 1u64, true))
+    v.push(dw("Privacy", "Disable publishing activities", "Stops Windows from publishing your activities.", win.HKLM, "SOFTWARE\\Policies\\Microsoft\\Windows\\System", "PublishUserActivities", 0u64, 1u64, true))
+    v.push(dw("Privacy", "Disable uploading activities", "Stops uploading activity history to Microsoft.", win.HKLM, "SOFTWARE\\Policies\\Microsoft\\Windows\\System", "UploadUserActivities", 0u64, 1u64, true))
+    v.push(dw("Privacy", "Disable telemetry (policy)", "Sets diagnostic data to the lowest level via policy.", win.HKLM, "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection", "AllowTelemetry", 0u64, 1u64, true))
+    v.push(dw("Privacy", "Disable recent documents history", "Stops Explorer from keeping recent document history.", win.HKCU, "Software\\Policies\\Microsoft\\Windows\\Explorer", "NoRecentDocsHistory", 1u64, 0u64, false))
+    v.push(dw("Privacy", "Disable tailored experiences", "Stops Windows using diagnostic data for personalised tips.", win.HKCU, "Software\\Microsoft\\Windows\\CurrentVersion\\Privacy", "TailoredExperiencesWithDiagnosticDataEnabled", 0u64, 1u64, false))
+    v.push(dw("Privacy", "Disable device search history", "Turns off search history stored on the device.", win.HKCU, SEARCH, "DeviceHistoryEnabled", 0u64, 1u64, false))
+
+    // ---- Taskbar & Start ----
+    v.push(dw("Taskbar & Start", "Hide taskbar widgets", "Removes the Widgets button from the taskbar.", win.HKCU, ADV, "TaskbarDa", 0u64, 1u64, false))
+    v.push(dw("Taskbar & Start", "Hide Chat icon", "Removes the Chat / Teams icon from the taskbar.", win.HKCU, ADV, "TaskbarMn", 0u64, 1u64, false))
+    v.push(dw("Taskbar & Start", "Hide taskbar search box", "Hides the search box on the taskbar (0 hidden, 2 box).", win.HKCU, SEARCH, "SearchboxTaskbarMode", 0u64, 2u64, false))
+    v.push(dw("Taskbar & Start", "Disable search highlights", "Turns off rotating search highlights on the taskbar.", win.HKCU, "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings", "IsDynamicSearchBoxEnabled", 0u64, 1u64, false))
+    v.push(dw("Taskbar & Start", "Disable Bing web search in Start", "Stops Start menu searches from querying Bing.", win.HKCU, HKCU_POL_EXPLORER, "DisableSearchBoxSuggestions", 1u64, 0u64, false))
+    v.push(dw("Taskbar & Start", "Hide Task View button", "Removes the Task View button from the taskbar.", win.HKCU, ADV, "ShowTaskViewButton", 0u64, 1u64, false))
+    v.push(dw("Taskbar & Start", "Left-align taskbar", "Moves taskbar icons to the left (0 left, 1 centre).", win.HKCU, ADV, "TaskbarAl", 0u64, 1u64, false))
+
+    // ---- Explorer ----
+    v.push(dw("Explorer", "Show hidden files", "Makes hidden files and folders visible.", win.HKCU, ADV, "Hidden", 1u64, 2u64, false))
+    v.push(dw("Explorer", "Show file extensions", "Shows file name extensions in Explorer.", win.HKCU, ADV, "HideFileExt", 0u64, 1u64, false))
+    v.push(dw("Explorer", "Show seconds in clock", "Adds seconds to the taskbar clock.", win.HKCU, ADV, "ShowSecondsInSystemClock", 1u64, 0u64, false))
+    v.push(dw("Explorer", "Disable Snap Assist suggestions", "Stops Snap Assist from suggesting other windows.", win.HKCU, ADV, "SnapAssist", 0u64, 1u64, false))
+    v.push(dw("Explorer", "Hide OneDrive sync notifications", "Turns off sync provider notifications in Explorer.", win.HKCU, ADV, "ShowSyncProviderNotifications", 0u64, 1u64, false))
+    v.push(dw("Explorer", "Enable long path support", "Allows Win32 paths longer than 260 characters.", win.HKLM, "SYSTEM\\CurrentControlSet\\Control\\FileSystem", "LongPathsEnabled", 1u64, 0u64, true))
+
+    // ---- Desktop & Visuals ----
+    v.push(dw("Desktop & Visuals", "Dark mode for apps", "Switches app windows to the dark theme.", win.HKCU, PERSONALIZE, "AppsUseLightTheme", 0u64, 1u64, false))
+    v.push(dw("Desktop & Visuals", "Dark mode for Windows", "Switches the Windows shell to the dark theme.", win.HKCU, PERSONALIZE, "SystemUsesLightTheme", 0u64, 1u64, false))
+    v.push(dw("Desktop & Visuals", "Disable transparency effects", "Turns off Acrylic / transparency for better performance.", win.HKCU, PERSONALIZE, "EnableTransparency", 0u64, 1u64, false))
+    v.push(dw("Desktop & Visuals", "Disable window animations", "Turns off the minimize / maximize animation.", win.HKCU, "Control Panel\\Desktop\\WindowMetrics", "MinAnimate", 0u64, 1u64, false))
+
+    // ---- Gaming ----
+    v.push(dw("Gaming", "Enable Game Mode", "Prioritises games when they are running.", win.HKCU, "Software\\Microsoft\\GameBar", "AutoGameModeEnabled", 1u64, 0u64, false))
+    v.push(dw("Gaming", "Disable Game DVR recording", "Turns off background game capture.", win.HKCU, "System\\GameConfigStore", "GameDVR_Enabled", 0u64, 1u64, false))
+    v.push(dw("Gaming", "Disable Game DVR app capture", "Stops the Game Bar from capturing your screen.", win.HKCU, "Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "AppCaptureEnabled", 0u64, 1u64, false))
+    v.push(dw("Gaming", "Disable Game Bar startup panel", "Stops the Game Bar tip panel from appearing on launch.", win.HKCU, "Software\\Microsoft\\GameBar", "ShowStartupPanel", 0u64, 1u64, false))
+
+    // ---- System ----
+    v.push(dw("System", "Disable power throttling", "Stops Windows from throttling background work.", win.HKLM, "SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling", "PowerThrottlingOff", 1u64, 0u64, true))
+    v.push(dw("System", "Enable Storage Sense", "Lets Windows automatically free up disk space.", win.HKCU, "Software\\Microsoft\\Windows\\CurrentVersion\\StorageSense\\Parameters\\StoragePolicy", "01", 1u64, 0u64, false))
+    v.push(dw("System", "Disable Delivery Optimization P2P", "Stops Windows Update from sharing updates with other PCs.", win.HKLM, "SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization", "DODownloadMode", 0u64, 1u64, true))
+    v.push(txt("System", "NumLock on at boot", "Turns NumLock on when Windows starts.", win.HKCU, "Control Panel\\Keyboard", "InitialKeyboardIndicators", "2", "0", false))
+    v.push(txt("System", "Disable Sticky Keys shortcut", "Prevents the Shift x5 Sticky Keys prompt.", win.HKCU, "Control Panel\\Accessibility\\StickyKeys", "Flags", "506", "510", false))
+    v.push(dw("System", "Enable Memory Integrity (HVCI)", "Turns on core isolation / memory integrity (needs reboot).", win.HKLM, "SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity", "Enabled", 1u64, 0u64, true))
+    v.push(dw("System", "Disable Remote Assistance", "Blocks solicited Remote Assistance connections.", win.HKLM, "SYSTEM\\CurrentControlSet\\Control\\Remote Assistance", "fAllowToGetHelp", 0u64, 1u64, true))
+
+    // ---- Search & AI ----
+    v.push(dw("Search & AI", "Disable Cortana (policy)", "Turns off Cortana via policy.", win.HKLM, HKLM_POL_SEARCH, "AllowCortana", 0u64, 1u64, true))
+    v.push(dw("Search & AI", "Disable web results in search", "Stops Windows Search from returning web results.", win.HKLM, HKLM_POL_SEARCH, "ConnectedSearchUseWeb", 0u64, 1u64, true))
+    v.push(dw("Search & AI", "Disable Windows Copilot", "Turns off the Copilot button and assistant.", win.HKCU, "Software\\Policies\\Microsoft\\Windows\\WindowsCopilot", "TurnOffWindowsCopilot", 1u64, 0u64, false))
+    v.push(dw("Search & AI", "Disable Recall (policy)", "Blocks Recall snapshot analysis via policy.", win.HKLM, "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI", "DisableAIDataAnalysis", 1u64, 0u64, true))
+
+    v
+}
+
+pub fn read_is_on(t: TweakDef) -> bool needs { win.WinReg } {
+    if t.kind == 1u8 {
+        let v = win.reg_read_str(t.hive, t.path, t.value) ?? ""
+        v.trim() == t.on_txt.trim()
+    } else {
+        let v = win.reg_read_dword(t.hive, t.path, t.value) ?? 999999999u64
+        v == t.on_dw
+    }
+}
+
+pub fn write_on(t: TweakDef, on: bool) -> bool needs { win.WinReg } {
+    if t.kind == 1u8 {
+        win.reg_write_str(t.hive, t.path, t.value, if on { t.on_txt.clone() } else { t.off_txt.clone() })
+    } else {
+        win.reg_write_dword(t.hive, t.path, t.value, if on { t.on_dw } else { t.off_dw })
+    }
+}
+
+pub fn categories(defs: [TweakDef]) -> Vec<str> {
+    let out = Vec.new<str>()
+    for d in defs {
+        if !out.contains(d.cat) { out.push(d.cat.clone()) }
+    }
+    out
+}

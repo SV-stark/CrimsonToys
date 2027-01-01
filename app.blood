@@ -1,0 +1,1444 @@
+/// CrimsonToys UI: state, messages, PoraUI pages and update logic.
+namespace crimsontoys
+
+pub const PAGES: u64 = 11u64
+const APPS_PER_PAGE: u64 = 16u64
+const SVCS_PER_PAGE: u64 = 10u64
+const STARTUP_PER_PAGE: u64 = 8u64
+
+const PRESET_LABELS: [str; 8] = ["Pora Crimson", "Poracode", "Emerald", "Rose", "Amber", "Violet", "Cyan", "Blood Red"]
+
+@derive(Eq)
+enum Msg {
+    Nav { page: u64 }
+    Tick
+    RefreshHome
+    AppsSearch { text: str }
+    AppsFilter { f: u64 }
+    AppsPage { dir: u64 }
+    AppUninstall { ix: u64 }
+    AppsRefresh
+    SvcFilter { f: u64 }
+    SvcPage { dir: u64 }
+    SvcAct { ix: u64, act: u64 }
+    SvcRefresh
+    PlanSet { ix: u64 }
+    PlanUltimate
+    StartupToggle { ix: u64 }
+    StartupPage { dir: u64 }
+    BoostRefresh
+    CleanAnalyze
+    CleanRun { id: u64 }
+    SfcRun
+    DismRun
+    FlushDns
+    OpenSettings { page: u64 }
+    OpenTaskMgr
+    TweakCat { c: u64 }
+    TweakToggle { ix: u64, on: bool }
+    TweakRefresh
+    GameSel { g: u64 }
+    TttPlay { cell: u64 }
+    TttReset
+    GuessTry { n: u64 }
+    GuessReset
+    ReactStart
+    ReactGo
+    ReactHit
+    ReactReset
+    Ed { text: str }
+    EdSave
+    EdLoad
+    EdOpenNotepad
+    Media { vk: u8 }
+    OpenUrl { which: u64 }
+    ExportProfile
+    ImportProfile
+    ThemeToggle
+    ThemePreset { p: u64 }
+}
+
+struct State {
+    page: u64 = 0u64
+    scale: f32 = 1.0
+    dark: bool = true
+    preset: u64 = 0u64
+    theme: poraui.theme.Theme
+    info: plat.SysInfo = plat.SysInfo {}
+    apps: Vec<plat.AppInfo> = []
+    app_ix: Vec<u64> = []
+    app_filter: u64 = 0u64
+    app_page: u64 = 0u64
+    app_query: str = ""
+    services: Vec<plat.SvcInfo> = []
+    svc_ix: Vec<u64> = []
+    svc_filter: u64 = 0u64
+    svc_page: u64 = 0u64
+    plans: Vec<plat.PowerPlan> = []
+    startup: Vec<plat.StartupItem> = []
+    st_page: u64 = 0u64
+    defs: Vec<tweaks.TweakDef> = []
+    on_flags: Vec<u8> = []
+    cats: Vec<str> = []
+    cat: u64 = 0u64
+    status: str = "Ready"
+    clean_kb: Vec<u64> = []
+    clean_done: bool = false
+    tick_on: bool = false
+    cpu_init: bool = false
+    cpu_i: u64 = 0u64
+    cpu_k: u64 = 0u64
+    cpu_u: u64 = 0u64
+    game: u64 = 1u64
+    ttt_x: u64 = 0u64
+    ttt_o: u64 = 0u64
+    ttt_turn: u64 = 0u64
+    ttt_done: bool = false
+    ttt_msg: str = "X goes first"
+    guess_secret: u64 = 0u64
+    guess_tries: u64 = 0u64
+    guess_done: bool = false
+    guess_msg: str = "Pick a number from 1 to 20"
+    react_state: u64 = 0u64
+    react_t0: u64 = 0u64
+    react_ms: u64 = 0u64
+    react_best: u64 = 0u64
+    react_msg: str = "Press Start, then click as soon as the button turns green."
+    ed_text: str = ""
+    ed_note: str = ""
+    files_note: str = ""
+    profile_file: str = ""
+    note_file: str = ""
+    filter_items: Vec<poraui.Item> = []
+    svc_items: Vec<poraui.Item> = []
+    cat_items: Vec<poraui.Item> = []
+    game_items: Vec<poraui.Item> = []
+}
+
+// ---------- theme ----------
+
+fn preset_of(i: u64) -> poraui.theme.Preset {
+    match i {
+        0u64 => .Default
+        1u64 => .Poracode
+        2u64 => .Emerald
+        3u64 => .Rose
+        4u64 => .Amber
+        5u64 => .Violet
+        6u64 => .Cyan
+        _ => .BloodRed
+    }
+}
+
+pub fn make_theme(dark: bool, preset: u64) -> poraui.theme.Theme {
+    let appearance: poraui.theme.Appearance = if dark { .Dark } else { .Light }
+    poraui.theme.Theme.skin(appearance, preset_of(preset))
+}
+
+// ---------- pure formatting helpers ----------
+
+fn nav_label(i: u64) -> str {
+    match i {
+        0u64 => "Home"
+        1u64 => "Apps"
+        2u64 => "Services"
+        3u64 => "Boost"
+        4u64 => "Health"
+        5u64 => "Tweaks"
+        6u64 => "Games"
+        7u64 => "Editor"
+        8u64 => "Media"
+        9u64 => "Profiles"
+        _ => "Settings"
+    }
+}
+
+fn nav_icon(i: u64) -> poraui.theme.IconName {
+    match i {
+        0u64 => .House
+        1u64 => .LayoutGrid
+        2u64 => .Cog
+        3u64 => .Rocket
+        4u64 => .Activity
+        5u64 => .SlidersHorizontal
+        6u64 => .Gamepad2
+        7u64 => .SquarePen
+        8u64 => .Music2
+        9u64 => .Layers
+        _ => .Settings
+    }
+}
+
+fn fmt_uptime(secs: u64) -> str {
+    let d = secs / 86400u64
+    let h = (secs % 86400u64) / 3600u64
+    let m = (secs % 3600u64) / 60u64
+    "${d}d ${h}h ${m}m"
+}
+
+fn onoff(b: bool) -> str {
+    if b { "ON" } else { "OFF" }
+}
+
+fn app_group(name: str) -> u64 {
+    let t = name.trim()
+    if t.is_empty() { return 7u64 }
+    let b = t.byte(0)
+    let u = if b >= 97u8 && b <= 122u8 { b - 32u8 } else { b }
+    if u < 65u8 || u > 90u8 { return 7u64 }
+    if u <= 68u8 { 1u64 } else if u <= 72u8 { 2u64 } else if u <= 76u8 { 3u64 } else if u <= 80u8 { 4u64 } else if u <= 84u8 { 5u64 } else { 6u64 }
+}
+
+fn app_matches(filter: u64, name: str) -> bool {
+    if filter == 0u64 { return true }
+    app_group(name) == filter
+}
+
+fn filter_label(i: u64) -> str {
+    match i {
+        0u64 => "All"
+        1u64 => "A-D"
+        2u64 => "E-H"
+        3u64 => "I-L"
+        4u64 => "M-P"
+        5u64 => "Q-T"
+        6u64 => "U-Z"
+        _ => "#"
+    }
+}
+
+fn svc_filter_label(i: u64) -> str {
+    match i {
+        0u64 => "All"
+        1u64 => "Running"
+        _ => "Stopped"
+    }
+}
+
+fn health_word(h: u64) -> str {
+    if h >= 90u64 { "Healthy" } else if h >= 70u64 { "Fair" } else { "Needs attention" }
+}
+
+fn health_color(h: u64) -> poraui.core.Color {
+    if h >= 90u64 { .Success } else if h >= 70u64 { .Warning } else { .Danger }
+}
+
+fn load_color(load: u64) -> poraui.core.Color {
+    if load >= 90u64 { .Danger } else if load >= 75u64 { .Warning } else { .Accent }
+}
+
+fn free_color(free_pct: u64) -> poraui.core.Color {
+    if free_pct < 15u64 { .Danger } else if free_pct < 25u64 { .Warning } else { .Success }
+}
+
+fn cpu_color(pct: u64) -> poraui.core.Color {
+    if pct >= 85u64 { .Danger } else if pct >= 60u64 { .Warning } else { .Accent }
+}
+
+fn lower_byte(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+fn contains_ci(hay: str, needle: str) -> bool {
+    let n = needle.trim()
+    if n.len() == 0u64 { return true }
+    if n.len() > hay.len() { return false }
+    let limit = hay.len() - n.len()
+    for start in 0..(limit + 1u64) {
+        let ok = true
+        for j in 0..n.len() {
+            if lower_byte(hay.byte(start + j)) != lower_byte(n.byte(j)) {
+                ok = false
+                break
+            }
+        }
+        if ok { return true }
+    }
+    false
+}
+
+fn note_color(note: str) -> poraui.core.Color {
+    if note.starts_with("Note saved") || note.starts_with("Note loaded") || note.starts_with("Notepad") { .Success } else { .Warning }
+}
+
+fn files_color(note: str) -> poraui.core.Color {
+    if note.starts_with("Profile exported") || note.starts_with("Profile imported") { .Success } else { .Warning }
+}
+
+fn profile_path() -> str needs { std.sys.Env } {
+    let base = plat.env_or("USERPROFILE", "C:\\Users\\Public")
+    "${base}\\Documents\\CrimsonToys-profile.tsv"
+}
+
+fn note_path() -> str needs { std.sys.Env } {
+    let base = plat.env_or("USERPROFILE", "C:\\Users\\Public")
+    "${base}\\Documents\\CrimsonToys-note.txt"
+}
+
+// ---------- game logic ----------
+
+fn ttt_win(mask: u64) -> bool {
+    if (mask & 0x7u64) == 0x7u64 { return true }
+    if (mask & 0x38u64) == 0x38u64 { return true }
+    if (mask & 0x1C0u64) == 0x1C0u64 { return true }
+    if (mask & 0x49u64) == 0x49u64 { return true }
+    if (mask & 0x92u64) == 0x92u64 { return true }
+    if (mask & 0x124u64) == 0x124u64 { return true }
+    if (mask & 0x111u64) == 0x111u64 { return true }
+    if (mask & 0x54u64) == 0x54u64 { return true }
+    false
+}
+
+fn ttt_cell(s: State, cell: u64) -> str {
+    let bit = 1u64 << cell
+    if (s.ttt_x & bit) != 0u64 { return "X" }
+    if (s.ttt_o & bit) != 0u64 { return "O" }
+    "."
+}
+
+fn ttt_play(mut s: State, cell: u64) {
+    if s.ttt_done || cell > 8u64 { return }
+    let bit = 1u64 << cell
+    if ((s.ttt_x | s.ttt_o) & bit) != 0u64 { return }
+    if s.ttt_turn == 0u64 { s.ttt_x = s.ttt_x | bit } else { s.ttt_o = s.ttt_o | bit }
+    let full = ((s.ttt_x | s.ttt_o) & 0x1FFu64) == 0x1FFu64
+    if ttt_win(s.ttt_x) {
+        s.ttt_done = true
+        s.ttt_msg = "X wins!".clone()
+    } else if ttt_win(s.ttt_o) {
+        s.ttt_done = true
+        s.ttt_msg = "O wins!".clone()
+    } else if full {
+        s.ttt_done = true
+        s.ttt_msg = "Draw!".clone()
+    } else {
+        s.ttt_turn = if s.ttt_turn == 0u64 { 1u64 } else { 0u64 }
+        s.ttt_msg = if s.ttt_turn == 0u64 { "X to move".clone() } else { "O to move".clone() }
+    }
+}
+
+// ---------- file helpers ----------
+
+fn write_file(path: str, text: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.write_text(path, text)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+fn read_file(path: str) -> str needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+}
+
+// ---------- list rebuild helpers ----------
+
+fn rebuild_apps(mut s: State) {
+    let out = Vec.new<u64>()
+    for i in 0..s.apps.len() {
+        if app_matches(s.app_filter, s.apps[i].name) && contains_ci(s.apps[i].name, s.app_query) { out.push(i) }
+    }
+    s.app_ix = out
+    s.app_page = 0u64
+}
+
+fn rebuild_svcs(mut s: State) {
+    let out = Vec.new<u64>()
+    for i in 0..s.services.len() {
+        let st = s.services[i].state
+        let keep = if s.svc_filter == 0u64 { true } else if s.svc_filter == 1u64 { st == "Running" } else { st != "Running" }
+        if keep { out.push(i) }
+    }
+    s.svc_ix = out
+    s.svc_page = 0u64
+}
+
+fn refresh_tweaks(mut s: State) needs { win.WinReg } {
+    let out = Vec.new<u8>()
+    for i in 0..s.defs.len() {
+        let hive = s.defs[i].hive
+        let path = s.defs[i].path.clone()
+        let val = s.defs[i].value.clone()
+        let flag: u8 = if s.defs[i].kind == 1u8 {
+            let cur = win.reg_read_str(hive, path, val) ?? ""
+            if cur.trim() == s.defs[i].on_txt.trim() { 1u8 } else { 0u8 }
+        } else {
+            let cur = win.reg_read_dword(hive, path, val) ?? 999999999u64
+            if cur == s.defs[i].on_dw { 1u8 } else { 0u8 }
+        }
+        out.push(flag)
+    }
+    s.on_flags = out
+}
+
+fn apply_tweak(mut s: State, ix: u64, on: bool) needs { win.WinReg } {
+    if ix >= s.defs.len() { return }
+    let hive = s.defs[ix].hive
+    let path = s.defs[ix].path.clone()
+    let val = s.defs[ix].value.clone()
+    let ok = if s.defs[ix].kind == 1u8 {
+        let target = if on { s.defs[ix].on_txt.clone() } else { s.defs[ix].off_txt.clone() }
+        win.reg_write_str(hive, path.clone(), val.clone(), target)
+    } else {
+        let target = if on { s.defs[ix].on_dw } else { s.defs[ix].off_dw }
+        win.reg_write_dword(hive, path.clone(), val.clone(), target)
+    }
+    let flag: u8 = if s.defs[ix].kind == 1u8 {
+        let cur = win.reg_read_str(hive, path, val) ?? ""
+        if cur.trim() == s.defs[ix].on_txt.trim() { 1u8 } else { 0u8 }
+    } else {
+        let cur = win.reg_read_dword(hive, path, val) ?? 999999999u64
+        if cur == s.defs[ix].on_dw { 1u8 } else { 0u8 }
+    }
+    s.on_flags[ix] = flag
+    s.status = if ok { "Tweak written" } else { "Write failed - run as administrator for HKLM tweaks" }
+}
+
+fn init_items(mut s: State) {
+    let fi = Vec.new<poraui.Item>()
+    for f in 0..8u64 {
+        fi.push(poraui.Item { key: "appf_${f}", label: filter_label(f).clone() })
+    }
+    s.filter_items = fi
+    let si = Vec.new<poraui.Item>()
+    for f in 0..3u64 {
+        si.push(poraui.Item { key: "svcf_${f}", label: svc_filter_label(f).clone() })
+    }
+    s.svc_items = si
+    let ci = Vec.new<poraui.Item>()
+    for k in 0..s.cats.len() {
+        ci.push(poraui.Item { key: s.cats[k].clone(), label: s.cats[k].clone() })
+    }
+    s.cat_items = ci
+    let gi = Vec.new<poraui.Item>()
+    gi.push(poraui.Item { key: "g_ttt", label: "Tic-Tac-Toe".clone(), icon: .Some(.Grid2x2) })
+    gi.push(poraui.Item { key: "g_guess", label: "Guess the Number".clone(), icon: .Some(.CircleHelp) })
+    gi.push(poraui.Item { key: "g_react", label: "Reaction Test".clone(), icon: .Some(.Timer) })
+    s.game_items = gi
+}
+
+pub fn initial_state() -> State needs { win.WinReg, win.WinKernel, win.WinShell, win.WinUser, std.sys.Host, std.sys.Env } {
+    let s = State { theme: make_theme(true, 0u64) }
+    s.scale = win.dpi_scale()
+    s.defs = tweaks.catalog()
+    refresh_tweaks(mut s)
+    s.cats = tweaks.categories(s.defs)
+    s.info = plat.collect_info()
+    s.apps = plat.list_apps()
+    rebuild_apps(mut s)
+    s.plans = plat.list_power_plans()
+    s.startup = plat.list_startup()
+    s.services = plat.list_services()
+    rebuild_svcs(mut s)
+    let ct = win.cpu_times()
+    s.cpu_i = ct.0
+    s.cpu_k = ct.1
+    s.cpu_u = ct.2
+    s.cpu_init = true
+    s.guess_secret = (std.perf.now_ns() % 20u64) + 1u64
+    s.profile_file = profile_path()
+    s.note_file = note_path()
+    init_items(mut s)
+    s
+}
+
+// ---------- update ----------
+
+pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { win.WinReg, win.WinKernel, win.WinShell, win.WinUser, std.sys.Host, std.sys.Fs, std.sys.Env } {
+    match msg {
+        .Nav { page } => {
+            s.page = page
+            if page == 0u64 && !s.tick_on {
+                s.tick_on = true
+                cmds.after(std.time.seconds(1), .Tick)
+            }
+        }
+        .Tick => {
+            if s.tick_on && s.page == 0u64 {
+                let pi = s.cpu_i
+                let pk = s.cpu_k
+                let pu = s.cpu_u
+                s.info = plat.collect_info()
+                let ct = win.cpu_times()
+                if s.cpu_init {
+                    s.info.cpu_pct = plat.cpu_percent(pi, pk, pu, ct.0, ct.1, ct.2)
+                }
+                s.cpu_i = ct.0
+                s.cpu_k = ct.1
+                s.cpu_u = ct.2
+                cmds.after(std.time.seconds(1), .Tick)
+            } else {
+                s.tick_on = false
+            }
+        }
+        .RefreshHome => {
+            s.info = plat.collect_info()
+            s.status = "System info refreshed".clone()
+            if !s.tick_on {
+                s.tick_on = true
+                cmds.after(std.time.seconds(1), .Tick)
+            }
+        }
+        .AppsSearch { text } => {
+            s.app_query = text
+            rebuild_apps(mut s)
+        }
+        .AppsFilter { f } => {
+            s.app_filter = f
+            rebuild_apps(mut s)
+        }
+        .AppsPage { dir } => {
+            if dir == 0u64 {
+                if s.app_page > 0u64 { s.app_page -= 1u64 }
+            } else {
+                let pages = (s.app_ix.len() + APPS_PER_PAGE - 1u64) / APPS_PER_PAGE
+                if s.app_page + 1u64 < pages { s.app_page += 1u64 }
+            }
+        }
+        .AppsRefresh => {
+            s.apps = plat.list_apps()
+            rebuild_apps(mut s)
+            s.status = "Apps refreshed (${s.apps.len()})".clone()
+        }
+        .AppUninstall { ix } => {
+            if ix < s.apps.len() {
+                let u = s.apps[ix].uninstall.clone()
+                let nm = s.apps[ix].name.clone()
+                let _ = plat.launch_uninstall(u)
+                s.status = "Uninstaller launched: ${nm}".clone()
+            }
+        }
+        .SvcFilter { f } => {
+            s.svc_filter = f
+            rebuild_svcs(mut s)
+        }
+        .SvcPage { dir } => {
+            if dir == 0u64 {
+                if s.svc_page > 0u64 { s.svc_page -= 1u64 }
+            } else {
+                let pages = (s.svc_ix.len() + SVCS_PER_PAGE - 1u64) / SVCS_PER_PAGE
+                if s.svc_page + 1u64 < pages { s.svc_page += 1u64 }
+            }
+        }
+        .SvcRefresh => {
+            s.services = plat.list_services()
+            rebuild_svcs(mut s)
+            s.status = "Services refreshed (${s.services.len()})".clone()
+        }
+        .SvcAct { ix, act } => {
+            if ix < s.services.len() {
+                let nm = s.services[ix].name.clone()
+                let (ok, out) = plat.svc_action(nm.clone(), act)
+                if ok {
+                    if act == 0u64 || act == 2u64 { s.services[ix].state = "Running".clone() }
+                    else if act == 1u64 { s.services[ix].state = "Stopped".clone() }
+                    else if act == 3u64 { s.services[ix].start_mode = "Auto".clone() }
+                    else if act == 4u64 { s.services[ix].start_mode = "Manual".clone() }
+                    else if act == 5u64 { s.services[ix].start_mode = "Disabled".clone() }
+                    s.status = "${nm}: done".clone()
+                } else {
+                    s.status = "${nm}: ${out}".clone()
+                }
+                rebuild_svcs(mut s)
+            }
+        }
+        .PlanSet { ix } => {
+            if ix < s.plans.len() {
+                let guid = s.plans[ix].guid.clone()
+                let nm = s.plans[ix].name.clone()
+                let ok = plat.set_power_plan(guid)
+                if ok {
+                    s.plans = plat.list_power_plans()
+                    s.status = "Power plan: ${nm}".clone()
+                } else {
+                    s.status = "Could not switch power plan".clone()
+                }
+            }
+        }
+        .PlanUltimate => {
+            let _ = plat.add_ultimate_plan()
+            s.plans = plat.list_power_plans()
+            s.status = "Ultimate Performance plan added (if supported)".clone()
+        }
+        .StartupPage { dir } => {
+            if dir == 0u64 {
+                if s.st_page > 0u64 { s.st_page -= 1u64 }
+            } else {
+                let pages = (s.startup.len() + STARTUP_PER_PAGE - 1u64) / STARTUP_PER_PAGE
+                if s.st_page + 1u64 < pages { s.st_page += 1u64 }
+            }
+        }
+        .StartupToggle { ix } => {
+            if ix < s.startup.len() {
+                let hive = s.startup[ix].hive
+                let key = s.startup[ix].key.clone()
+                let name = s.startup[ix].name.clone()
+                let cmd = s.startup[ix].command.clone()
+                let disabled = s.startup[ix].disabled
+                let ok = plat.set_startup(hive, key, name, cmd, disabled)
+                if ok {
+                    s.startup[ix].disabled = !disabled
+                    s.status = if disabled { "Startup item enabled".clone() } else { "Startup item disabled".clone() }
+                } else {
+                    s.status = "Startup change failed (administrator needed for HKLM items)".clone()
+                }
+            }
+        }
+        .BoostRefresh => {
+            s.plans = plat.list_power_plans()
+            s.startup = plat.list_startup()
+            s.status = "Boost data refreshed".clone()
+        }
+        .CleanAnalyze => {
+            let kb = Vec.new<u64>()
+            for cid in 0..plat.CLEAN_IDS {
+                kb.push(plat.clean_size_kb(cid))
+            }
+            s.clean_kb = kb
+            s.clean_done = true
+            s.status = "Cleaner scan complete".clone()
+        }
+        .CleanRun { id } => {
+            let ok = plat.clean_run(id)
+            if s.clean_kb.len() >= plat.CLEAN_IDS {
+                s.clean_kb[id] = plat.clean_size_kb(id)
+            }
+            s.status = if ok { "Cleaned: ${plat.clean_title(id)}".clone() } else { "Cleanup finished with errors".clone() }
+        }
+        .SfcRun => {
+            let ok = plat.run_elevated("cmd.exe", "/k sfc /scannow")
+            s.status = if ok { "SFC started in an elevated console".clone() } else { "Elevation cancelled".clone() }
+        }
+        .DismRun => {
+            let ok = plat.run_elevated("cmd.exe", "/k DISM /Online /Cleanup-Image /RestoreHealth")
+            s.status = if ok { "DISM started in an elevated console".clone() } else { "Elevation cancelled".clone() }
+        }
+        .FlushDns => {
+            let ok = plat.flush_dns()
+            s.status = if ok { "DNS cache flushed".clone() } else { "DNS flush failed".clone() }
+        }
+        .OpenSettings { page } => {
+            let uri = match page {
+                0u64 => "ms-settings:display"
+                1u64 => "ms-settings:windowsupdate"
+                2u64 => "ms-settings:sound"
+                3u64 => "ms-settings:network-status"
+                4u64 => "ms-settings:startupapps"
+                _ => "ms-settings:about"
+            }
+            let _ = plat.open_settings(uri)
+        }
+        .OpenTaskMgr => {
+            let _ = win.shell_open("taskmgr.exe", "", false)
+        }
+        .TweakCat { c } => {
+            s.cat = c
+        }
+        .TweakToggle { ix, on } => {
+            apply_tweak(mut s, ix, on)
+        }
+        .TweakRefresh => {
+            refresh_tweaks(mut s)
+            s.status = "Tweak state re-read from registry".clone()
+        }
+        .GameSel { g } => {
+            s.game = g
+        }
+        .TttPlay { cell } => {
+            ttt_play(mut s, cell)
+        }
+        .TttReset => {
+            s.ttt_x = 0u64
+            s.ttt_o = 0u64
+            s.ttt_turn = 0u64
+            s.ttt_done = false
+            s.ttt_msg = "X goes first".clone()
+        }
+        .GuessTry { n } => {
+            if !s.guess_done {
+                s.guess_tries += 1u64
+                if n == s.guess_secret {
+                    s.guess_done = true
+                    s.guess_msg = "Correct! ${n} in ${s.guess_tries} tries.".clone()
+                } else if n < s.guess_secret {
+                    s.guess_msg = "${n} is too low. Try higher.".clone()
+                } else {
+                    s.guess_msg = "${n} is too high. Try lower.".clone()
+                }
+            }
+        }
+        .GuessReset => {
+            s.guess_secret = (std.perf.now_ns() % 20u64) + 1u64
+            s.guess_tries = 0u64
+            s.guess_done = false
+            s.guess_msg = "Pick a number from 1 to 20".clone()
+        }
+        .ReactStart => {
+            s.react_state = 1u64
+            s.react_ms = 0u64
+            s.react_msg = "Wait for green...".clone()
+            let delay = 1200u64 + ((std.perf.now_ns() / 1000000u64) % 1800u64)
+            cmds.after(std.time.millis(delay.to_i64()), .ReactGo)
+        }
+        .ReactGo => {
+            if s.react_state == 1u64 {
+                s.react_state = 2u64
+                s.react_t0 = std.perf.now_ns()
+                s.react_msg = "CLICK NOW!".clone()
+            }
+        }
+        .ReactHit => {
+            if s.react_state == 1u64 {
+                s.react_state = 0u64
+                s.react_msg = "Too early! Press Start to try again.".clone()
+            } else if s.react_state == 2u64 {
+                let dt = (std.perf.now_ns() - s.react_t0) / 1000000u64
+                s.react_ms = dt
+                s.react_state = 3u64
+                if s.react_best == 0u64 || dt < s.react_best { s.react_best = dt }
+                s.react_msg = "Reaction time: ${dt} ms (best ${s.react_best} ms)".clone()
+            }
+        }
+        .ReactReset => {
+            s.react_state = 0u64
+            s.react_ms = 0u64
+            s.react_msg = "Press Start, then click as soon as the button turns green.".clone()
+        }
+        .Ed { text } => {
+            s.ed_text = text
+        }
+        .EdSave => {
+            let ok = write_file(note_path(), s.ed_text.clone())
+            s.ed_note = if ok { "Note saved to Documents\\CrimsonToys-note.txt".clone() } else { "Save failed".clone() }
+        }
+        .EdLoad => {
+            let txt = read_file(note_path())
+            if txt.is_empty() {
+                s.ed_note = "No saved note found (or it is empty)".clone()
+            } else {
+                s.ed_text = txt
+                s.ed_note = "Note loaded".clone()
+            }
+        }
+        .EdOpenNotepad => {
+            let _ = win.shell_open("notepad.exe", "", false)
+            s.ed_note = "Notepad launched".clone()
+        }
+        .Media { vk } => {
+            win.media_key(vk)
+        }
+        .OpenUrl { which } => {
+            let url = match which {
+                0u64 => "https://www.youtube.com"
+                1u64 => "https://music.youtube.com"
+                2u64 => "https://open.spotify.com"
+                3u64 => "https://www.netflix.com"
+                4u64 => "https://www.primevideo.com"
+                _ => "https://www.twitch.tv"
+            }
+            let _ = plat.open_url(url)
+        }
+        .ExportProfile => {
+            let fp = profile_path()
+            let sb = ""
+            for i in 0..s.on_flags.len() {
+                sb.push("${i}\t${s.on_flags[i]}\n")
+            }
+            let ok = write_file(fp, sb)
+            s.files_note = if ok { "Profile exported (${s.on_flags.len()} tweaks)".clone() } else { "Export failed".clone() }
+        }
+        .ImportProfile => {
+            let fp = profile_path()
+            let txt = read_file(fp)
+            if txt.is_empty() {
+                s.files_note = "No profile file found at Documents\\CrimsonToys-profile.tsv".clone()
+            } else {
+                let count = 0u64
+                for line in txt.lines() {
+                    let t = line.trim()
+                    if t.is_empty() { continue }
+                    let parts = t.split("\t")
+                    if parts.len() >= 2 {
+                        let idx = std.num.parse_u64(parts[0].trim()) ?? 999999u64
+                        let on = parts[1].trim() == "1"
+                        if idx < s.defs.len() {
+                            apply_tweak(mut s, idx, on)
+                            count += 1u64
+                        }
+                    }
+                }
+                s.files_note = "Profile imported: ${count} tweaks applied".clone()
+            }
+        }
+        .ThemeToggle => {
+            s.dark = !s.dark
+            s.theme = make_theme(s.dark, s.preset)
+        }
+        .ThemePreset { p } => {
+            if p < 8u64 {
+                s.preset = p
+                s.theme = make_theme(s.dark, s.preset)
+            }
+        }
+    }
+}
+
+// ======================= DRAWING (PoraUI) =======================
+
+fn cell_style(t: poraui.theme.Theme, pt: f32) -> ui.Style {
+    ui.Style {
+        bg: .Some(poraui.ink(t.surface_secondary))
+        color: .Some(poraui.ink(t.foreground))
+        font: ui.Font { size_pt: pt, face: ui.FACE_SEMIBOLD, explicit_face: true }
+        radius: t.radius
+        border: .Some(poraui.ink(t.border))
+        border_w: 1.0
+        hover_bg: .Some(poraui.ink(t.surface_tertiary))
+        pressed_bg: .Some(poraui.ink(t.default))
+        text_align: .Some(.Center)
+        shadow_blur: 0.0
+        shadow_dy: 0.0
+        shadow_alpha: 0.0
+    }
+}
+
+fn accent_cell_style(t: poraui.theme.Theme) -> ui.Style {
+    ui.Style {
+        bg: .Some(poraui.ink(t.success))
+        color: .Some(poraui.ink(t.success_foreground))
+        font: ui.Font { size_pt: 18.0, face: ui.FACE_BOLD, explicit_face: true }
+        radius: t.radius
+        border_w: 0.0
+        text_align: .Some(.Center)
+        shadow_blur: 0.0
+        shadow_dy: 0.0
+        shadow_alpha: 0.0
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let logical_w = v.width() / s.scale
+    let logical_h = v.height() / s.scale
+    let content_w = std.f32.max(logical_w - 196.0, 280.0)
+    let root_st = v.style(ui.Style { bg: .Some(poraui.ink(t.background)), radius: 0.0 })
+    v.col("page", ui.Box { w: .Fixed(logical_w), h: .Fixed(logical_h), gap: 0.0, style: root_st }) { mut v =>
+        v.row("shell", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            draw_sidebar(s, mut v, t)
+            v.scroll("content", ui.Box { w: .Fixed(content_w), h: .Fill, gap: 16.0, pad: ui.Insets.all(24.0) }) { mut v =>
+                match s.page {
+                    0u64 => page_home(s, mut v, t)
+                    1u64 => page_apps(s, mut v, t)
+                    2u64 => page_services(s, mut v, t)
+                    3u64 => page_boost(s, mut v, t)
+                    4u64 => page_health(s, mut v, t)
+                    5u64 => page_tweaks(s, mut v, t)
+                    6u64 => page_games(s, mut v, t)
+                    7u64 => page_editor(s, mut v, t)
+                    8u64 => page_media(s, mut v, t)
+                    9u64 => page_profiles(s, mut v, t)
+                    _ => page_settings(s, mut v, t)
+                }
+            }
+        }
+    }
+}
+
+fn draw_sidebar(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
+    poraui.surface(mut v, "side", t, .Default, ui.Box { w: ui.Sizing.Fixed { pt: 196.0 }, h: .Fill, gap: 3.0, pad: ui.Insets.all(10.0) }) { mut v =>
+        v.row("brand", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+            poraui.avatar(mut v, "logo", "CrimsonToys", t, poraui.Avatar { color: .Accent, size: 36.0 })
+            v.col("bt", ui.Box { gap: 0.0 }) { mut v =>
+                poraui.card_title(mut v, "CrimsonToys", t)
+                poraui.text(mut v, "sub", if s.info.admin { "Administrator" } else { "Standard user" }, t, poraui.Text { muted: true, size: 11.5 })
+            }
+        }
+        v.spacer("top", .Hug, .Fixed(6.0))
+        for i in 0..PAGES {
+            let spec = poraui.Button { variant: if s.page == i { .Secondary } else { .Ghost }, icon: .Some(nav_icon(i)), full_width: true, radius: .Lg }
+            poraui.button(mut v, "nav_${i}", nav_label(i), t, spec, .Nav { page: i })
+        }
+        v.spacer("space", .Hug, .Fill)
+        v.col("foot", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
+            poraui.separator(mut v, "footsep", .Horizontal, t)
+            v.row("statrow", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                poraui.pora_icon(mut v, "stic", .Info, 13.0, t.muted, "")
+                poraui.text(mut v, "status", s.status.clone(), t, poraui.Text { muted: true, size: 11.5, width: .Fill })
+            }
+        }
+    }
+}
+
+fn page_head(mut v: ui.View<Msg>, t: poraui.theme.Theme, title: str, subtitle: str, action_label: str, action_icon: poraui.theme.IconName, move action: Msg) {
+    v.row("head", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+        v.col("ht", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            poraui.heading(mut v, "h1", title, t, .H1)
+            if !subtitle.is_empty() { poraui.description(mut v, "sub", subtitle, t) }
+        }
+        if !action_label.is_empty() {
+            poraui.button(mut v, "act", action_label, t, poraui.Button { icon: .Some(action_icon), variant: .Secondary, size: .Sm }, move action)
+        }
+    }
+}
+
+// ---------- Home ----------
+
+fn info_row(mut v: ui.View<Msg>, t: poraui.theme.Theme, key: str, icon: poraui.theme.IconName, label: str, value: str) {
+    v.row("ir_${key}", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+        poraui.pora_icon(mut v, "ic", icon, 16.0, t.muted, "")
+        v.col("c", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+            poraui.text(mut v, "l", label, t, poraui.Text { muted: true, size: 11.5 })
+            poraui.text(mut v, "v", value, t, poraui.Text { size: 13.5, width: .Fill })
+        }
+    }
+}
+
+fn page_home(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
+    let i = s.info
+    let dfree = if i.disk_total_kb > 0u64 { i.disk_free_kb * 100u64 / i.disk_total_kb } else { 100u64 }
+    let cpu_u = i.cpu_pct.to_u64()
+    let batt: str = if i.has_battery {
+        "${i.battery_pct}% (${if i.on_ac { "AC power" } else { "battery" }})".clone()
+    } else {
+        "No battery (desktop)".clone()
+    }
+    page_head(mut v, t, "Home", "Live overview of this PC - refreshes every second", "Refresh", .RefreshCw, .RefreshHome)
+    if !i.admin {
+        poraui.alert(mut v, "admin_alert", t, poraui.Alert { title: "Running as a standard user", description: "Some tweaks, service control and cleanup need administrator rights.", color: .Warning }, .None)
+    }
+    v.col("summary", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
+        poraui.card(mut v, "health_card", t, poraui.Card { gap: 10.0 }) { mut v =>
+            poraui.card_header(mut v) { mut v =>
+                poraui.card_title(mut v, "Health score", t)
+                poraui.card_description(mut v, "Memory, disk, updates and uptime", t)
+            }
+            v.row("hrow", ui.Box { gap: 14.0, align: .Center }) { mut v =>
+                poraui.progress_circle(mut v, "health_ring", "Health score", i.health.to_f32() / 100.0, t, poraui.ProgressCircle { size: 82.0, thickness: 7.0, show_value: true, color: health_color(i.health) })
+                v.col("hw", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    poraui.heading(mut v, "word", health_word(i.health), t, .H3)
+                    poraui.text(mut v, "score", "${i.health} out of 100", t, poraui.Text { muted: true, size: 12.5 })
+                }
+            }
+            v.row("facs", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                if i.pending_reboot {
+                    poraui.chip(mut v, "reboot", "Pending reboot", t, poraui.Chip { color: .Warning, size: .Sm, icon: .Some(.Power) })
+                }
+                if dfree < 25u64 {
+                    poraui.chip(mut v, "disk", "Low disk", t, poraui.Chip { color: .Danger, size: .Sm, icon: .Some(.HardDrive) })
+                }
+                if i.ram_load > 75u64 {
+                    poraui.chip(mut v, "ram", "High memory", t, poraui.Chip { color: .Warning, size: .Sm, icon: .Some(.Gauge) })
+                }
+                if !i.pending_reboot && dfree >= 25u64 && i.ram_load <= 75u64 {
+                    poraui.chip(mut v, "ok", "No major issues", t, poraui.Chip { color: .Success, size: .Sm, icon: .Some(.CircleCheck) })
+                }
+            }
+        }
+        poraui.card(mut v, "res_card", t, poraui.Card { gap: 8.0 }) { mut v =>
+            poraui.card_header(mut v) { mut v =>
+                poraui.card_title(mut v, "Resources", t)
+                poraui.card_description(mut v, "Live utilisation", t)
+            }
+            poraui.progress_bar(mut v, "ram_bar", "Memory", .Some(i.ram_load.to_f32() / 100.0), t, poraui.Progress { width: 360.0, color: load_color(i.ram_load) })
+            poraui.text(mut v, "ram_txt", "${i.ram_avail_kb / 1024u64} MB free of ${i.ram_total_kb / 1024u64} MB", t, poraui.Text { muted: true, size: 12.0 })
+            poraui.progress_bar(mut v, "disk_bar", "Disk C: free", .Some(dfree.to_f32() / 100.0), t, poraui.Progress { width: 360.0, color: free_color(dfree) })
+            poraui.text(mut v, "disk_txt", "${i.disk_free_kb / 1024u64} MB free of ${i.disk_total_kb / 1024u64} MB", t, poraui.Text { muted: true, size: 12.0 })
+            poraui.progress_bar(mut v, "cpu_bar", "CPU", .Some(i.cpu_pct.to_f32() / 100.0), t, poraui.Progress { width: 360.0, color: cpu_color(cpu_u) })
+            poraui.text(mut v, "cpu_txt", "${i.cpu_cores} logical processors", t, poraui.Text { muted: true, size: 12.0 })
+        }
+    }
+    poraui.card(mut v, "sys_card", t, poraui.Card { gap: 10.0 }) { mut v =>
+        poraui.card_header(mut v) { mut v =>
+            v.row("sh", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                poraui.pora_icon(mut v, "ic", .Monitor, 18.0, t.accent, "")
+                poraui.card_title(mut v, "System", t)
+            }
+            poraui.card_description(mut v, "${i.os_name} ${i.os_version} - build ${i.os_build}", t)
+        }
+        info_row(mut v, t, "cpu", .Cpu, "Processor", "${i.cpu_name} (${i.cpu_cores} threads)".clone())
+        info_row(mut v, t, "gpu", .Monitor, "Graphics", i.gpu_name.clone())
+        info_row(mut v, t, "host", .Laptop, "Computer", "${i.hostname} - user ${i.user}".clone())
+        info_row(mut v, t, "up", .Clock, "Uptime", "${fmt_uptime(i.uptime_secs)} - pending reboot: ${onoff(i.pending_reboot)}".clone())
+        info_row(mut v, t, "bat", .Battery, "Power", batt)
+    }
+    poraui.card(mut v, "quick_card", t, poraui.Card { gap: 10.0 }) { mut v =>
+        poraui.card_title(mut v, "Quick actions", t)
+        v.row("qa1", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            poraui.button(mut v, "tm", "Task Manager", t, poraui.Button { variant: .Secondary, icon: .Some(.Activity) }, .OpenTaskMgr)
+            poraui.button(mut v, "dns", "Flush DNS", t, poraui.Button { variant: .Outline, icon: .Some(.Network) }, .FlushDns)
+            poraui.button(mut v, "disp", "Display", t, poraui.Button { variant: .Outline, icon: .Some(.MonitorCog) }, .OpenSettings { page: 0u64 })
+            poraui.button(mut v, "snd", "Sound", t, poraui.Button { variant: .Outline, icon: .Some(.Volume2) }, .OpenSettings { page: 2u64 })
+        }
+        v.row("qa2", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            poraui.button(mut v, "wu", "Windows Update", t, poraui.Button { variant: .Outline, size: .Sm, icon: .Some(.RefreshCw) }, .OpenSettings { page: 1u64 })
+            poraui.button(mut v, "net", "Network", t, poraui.Button { variant: .Outline, size: .Sm, icon: .Some(.Wifi) }, .OpenSettings { page: 3u64 })
+            poraui.button(mut v, "startup", "Startup apps", t, poraui.Button { variant: .Outline, size: .Sm, icon: .Some(.Rocket) }, .OpenSettings { page: 4u64 })
+            poraui.button(mut v, "about", "About PC", t, poraui.Button { variant: .Outline, size: .Sm, icon: .Some(.Info) }, .OpenSettings { page: 5u64 })
+        }
+    }
+}
+
+// ---------- Apps ----------
+
+fn page_apps(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
+    let total = s.app_ix.len()
+    let pages = (total + APPS_PER_PAGE - 1u64) / APPS_PER_PAGE
+    let start = s.app_page * APPS_PER_PAGE
+    let end0 = start + APPS_PER_PAGE
+    let end = if end0 < total { end0 } else { total }
+    let shown_pages = if pages == 0u64 { 1u64 } else { pages }
+    page_head(mut v, t, "Apps", "${total} installed programs match", "Rescan", .RefreshCw, .AppsRefresh)
+    poraui.search_field(mut v, "app_search", "Search installed apps", s.app_query.clone(), t, poraui.Input { width: .Fixed(340.0), icon: .Some(.Search), clearable: true }) { move q => .AppsSearch { text: move q } }
+    poraui.tabs(mut v, "app_tabs", s.filter_items.view_of(), s.app_filter, t, poraui.Tabs { size: .Sm, secondary: true }, |nav: poraui.Navigation| -> Msg { .AppsFilter { f: nav.index } })
+    poraui.card(mut v, "app_list", t, poraui.Card { gap: 10.0, padding: 14.0 }) { mut v =>
+        if total == 0u64 {
+            poraui.text(mut v, "empty", "No applications match this filter or search.", t, poraui.Text { muted: true })
+        }
+        for p in start..end {
+            let ix = s.app_ix[p]
+            v.row("ar_${p}", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                poraui.avatar(mut v, "ico", s.apps[ix].name.clone(), t, poraui.Avatar { size: 34.0, soft: true, color: .Accent })
+                v.col("info", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                    let ver = if s.apps[ix].version.is_empty() { "".clone() } else { "  v${s.apps[ix].version}".clone() }
+                    poraui.text(mut v, "nm", "${s.apps[ix].name}${ver}", t, poraui.Text { size: 14.0, face: ui.FACE_MEDIUM })
+                    let pubr = if s.apps[ix].publisher.is_empty() { "Unknown publisher".clone() } else { s.apps[ix].publisher.clone() }
+                    poraui.text(mut v, "pub", "${pubr}  -  ${plat.size_text(s.apps[ix].size_kb)}", t, poraui.Text { muted: true, size: 12.0, width: .Fill })
+                }
+                poraui.button(mut v, "un", "Uninstall", t, poraui.Button { variant: .DangerSoft, size: .Sm, icon: .Some(.Trash2) }, .AppUninstall { ix: ix })
+            }
+            if p + 1u64 < end { poraui.separator(mut v, "sep_${p}", .Horizontal, t) }
+        }
+    }
+    v.row("pager", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+        poraui.button(mut v, "prev", "Previous", t, poraui.Button { variant: .Outline, size: .Sm, icon: .Some(.ChevronLeft), disabled: s.app_page == 0u64 }, .AppsPage { dir: 0u64 })
+        poraui.text(mut v, "pg", "Page ${s.app_page + 1u64} of ${shown_pages}", t, poraui.Text { muted: true, size: 12.5 })
+        poraui.button(mut v, "next", "Next", t, poraui.Button { variant: .Outline, size: .Sm, icon: .Some(.ChevronRight), trailing: true, disabled: s.app_page + 1u64 >= shown_pages }, .AppsPage { dir: 1u64 })
+    }
+}
+
+// ---------- Services ----------
+
+fn page_services(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
+    let total = s.svc_ix.len()
+    let pages = (total + SVCS_PER_PAGE - 1u64) / SVCS_PER_PAGE
+    let start = s.svc_page * SVCS_PER_PAGE
+    let end0 = start + SVCS_PER_PAGE
+    let end = if end0 < total { end0 } else { total }
+    let shown_pages = if pages == 0u64 { 1u64 } else { pages }
+    page_head(mut v, t, "Services", "${total} services - start, stop and set startup mode", "Refresh", .RefreshCw, .SvcRefresh)
+    poraui.tabs(mut v, "svc_tabs", s.svc_items.view_of(), s.svc_filter, t, poraui.Tabs { size: .Sm, secondary: true }, |nav: poraui.Navigation| -> Msg { .SvcFilter { f: nav.index } })
+    poraui.card(mut v, "svc_list", t, poraui.Card { gap: 10.0, padding: 14.0 }) { mut v =>
+        if total == 0u64 {
+            poraui.text(mut v, "empty", "No services match this filter.", t, poraui.Text { muted: true })
+        }
+        for p in start..end {
+            let ix = s.svc_ix[p]
+            v.col("sr_${p}", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                v.row("top", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                    v.col("info", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        v.row("nmrow", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                            poraui.text(mut v, "dn", s.services[ix].display.clone(), t, poraui.Text { size: 14.0, face: ui.FACE_MEDIUM, width: .Fill })
+                            let scolor: poraui.core.Color = if s.services[ix].state == "Running" { .Success } else { .Default }
+                            poraui.chip(mut v, "state", s.services[ix].state.clone(), t, poraui.Chip { color: scolor, size: .Sm })
+                            poraui.chip(mut v, "mode", s.services[ix].start_mode.clone(), t, poraui.Chip { color: .Default, size: .Sm })
+                        }
+                        poraui.text(mut v, "svc", "${s.services[ix].name}  -  ${s.services[ix].desc}", t, poraui.Text { muted: true, size: 12.0, width: .Fill })
+                    }
+                    poraui.button(mut v, "start", "Start", t, poraui.Button { variant: .Secondary, size: .Sm, icon: .Some(.Play) }, .SvcAct { ix: ix, act: 0u64 })
+                    poraui.button(mut v, "stop", "Stop", t, poraui.Button { variant: .DangerSoft, size: .Sm, icon: .Some(.Square) }, .SvcAct { ix: ix, act: 1u64 })
+                    poraui.button(mut v, "restart", "Restart", t, poraui.Button { variant: .Outline, size: .Sm, icon: .Some(.RotateCw) }, .SvcAct { ix: ix, act: 2u64 })
+                }
+                v.row("modes", ui.Box { w: .Fill, gap: 4.0, align: .Center }) { mut v =>
+                    poraui.text(mut v, "ml", "Startup type:", t, poraui.Text { muted: true, size: 12.0 })
+                    poraui.button(mut v, "auto", "Automatic", t, poraui.Button { variant: .Ghost, size: .Sm }, .SvcAct { ix: ix, act: 3u64 })
+                    poraui.button(mut v, "manual", "Manual", t, poraui.Button { variant: .Ghost, size: .Sm }, .SvcAct { ix: ix, act: 4u64 })
+                    poraui.button(mut v, "dis", "Disabled", t, poraui.Button { variant: .Ghost, size: .Sm }, .SvcAct { ix: ix, act: 5u64 })
+                }
+            }
+            if p + 1u64 < end { poraui.separator(mut v, "sep_${p}", .Horizontal, t) }
+        }
+    }
+    v.row("pager", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+        poraui.button(mut v, "prev", "Previous", t, poraui.Button { variant: .Outline, size: .Sm, icon: .Some(.ChevronLeft), disabled: s.svc_page == 0u64 }, .SvcPage { dir: 0u64 })
+        poraui.text(mut v, "pg", "Page ${s.svc_page + 1u64} of ${shown_pages}", t, poraui.Text { muted: true, size: 12.5 })
+        poraui.button(mut v, "next", "Next", t, poraui.Button { variant: .Outline, size: .Sm, icon: .Some(.ChevronRight), trailing: true, disabled: s.svc_page + 1u64 >= shown_pages }, .SvcPage { dir: 1u64 })
+    }
+}
+
+// ---------- Boost ----------
+
+fn page_boost(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
+    let total = s.startup.len()
+    let pages = (total + STARTUP_PER_PAGE - 1u64) / STARTUP_PER_PAGE
+    let start = s.st_page * STARTUP_PER_PAGE
+    let end0 = start + STARTUP_PER_PAGE
+    let end = if end0 < total { end0 } else { total }
+    let shown_pages = if pages == 0u64 { 1u64 } else { pages }
+    page_head(mut v, t, "Boost", "Power plans and startup apps", "Refresh", .RefreshCw, .BoostRefresh)
+    poraui.card(mut v, "power_card", t, poraui.Card { gap: 10.0 }) { mut v =>
+        poraui.card_header(mut v) { mut v =>
+            poraui.card_title(mut v, "Power plans", t)
+            poraui.card_description(mut v, "Choose the active Windows power scheme", t)
+        }
+        for i in 0..s.plans.len() {
+            let active = s.plans[i].active
+            v.row("pr_${i}", ui.Box { w: .Fill, gap: 10.0, align: .Center, pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
+                poraui.pora_icon(mut v, "ic", .Zap, 16.0, if active { t.accent } else { t.muted }, "")
+                poraui.text(mut v, "nm", s.plans[i].name.clone(), t, poraui.Text { size: 13.5, face: if active { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, width: .Fill })
+                if active {
+                    poraui.chip(mut v, "act", "Active", t, poraui.Chip { color: .Success, size: .Sm, icon: .Some(.Check) })
+                } else {
+                    poraui.button(mut v, "set", "Set active", t, poraui.Button { variant: .Secondary, size: .Sm }, .PlanSet { ix: i })
+                }
+            }
+        }
+        poraui.card_footer(mut v) { mut v =>
+            poraui.button(mut v, "ult", "Add Ultimate Performance plan", t, poraui.Button { variant: .Outline, size: .Sm, icon: .Some(.Sparkles) }, .PlanUltimate)
+        }
+    }
+    poraui.card(mut v, "startup_card", t, poraui.Card { gap: 10.0 }) { mut v =>
+        poraui.card_header(mut v) { mut v =>
+            poraui.card_title(mut v, "Startup apps (${total})", t)
+            poraui.card_description(mut v, "Turn items off to stop them launching at sign-in. Changes are backed up and reversible.", t)
+        }
+        for p in start..end {
+            let enabled = !s.startup[p].disabled
+            v.row("st_${p}", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                v.col("info", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                    poraui.text(mut v, "nm", s.startup[p].name.clone(), t, poraui.Text { size: 13.5, face: ui.FACE_MEDIUM })
+                    poraui.text(mut v, "cmd", s.startup[p].command.clone(), t, poraui.Text { muted: true, size: 11.5, width: .Fill })
+                }
+                poraui.switch(mut v, "tog", if enabled { "On" } else { "Off" }, enabled, t, poraui.Choice { color: .Accent, size: .Sm }, .StartupToggle { ix: p })
+            }
+            if p + 1u64 < end { poraui.separator(mut v, "ssep_${p}", .Horizontal, t) }
+        }
+        v.row("stpager", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            poraui.button(mut v, "s_prev", "Previous", t, poraui.Button { variant: .Outline, size: .Sm, icon: .Some(.ChevronLeft), disabled: s.st_page == 0u64 }, .StartupPage { dir: 0u64 })
+            poraui.text(mut v, "s_pg", "Page ${s.st_page + 1u64} of ${shown_pages}", t, poraui.Text { muted: true, size: 12.5 })
+            poraui.button(mut v, "s_next", "Next", t, poraui.Button { variant: .Outline, size: .Sm, icon: .Some(.ChevronRight), trailing: true, disabled: s.st_page + 1u64 >= shown_pages }, .StartupPage { dir: 1u64 })
+        }
+    }
+}
+
+// ---------- Health ----------
+
+fn clean_size_str(s: State, cid: u64) -> str {
+    if !s.clean_done || s.clean_kb.len() <= cid { "not scanned".clone() } else { plat.size_text(s.clean_kb[cid]).clone() }
+}
+
+fn page_health(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
+    let i = s.info
+    let dfree = if i.disk_total_kb > 0u64 { i.disk_free_kb * 100u64 / i.disk_total_kb } else { 100u64 }
+    page_head(mut v, t, "Health", "Cleanup and repair tools", "Scan cleaner", .Search, .CleanAnalyze)
+    if !i.admin {
+        poraui.alert(mut v, "h_admin", t, poraui.Alert { title: "Some actions need administrator rights", description: "SFC, DISM and protected cleanup targets will prompt for elevation or report errors.", color: .Warning }, .None)
+    }
+    poraui.card(mut v, "score_card", t, poraui.Card { gap: 12.0 }) { mut v =>
+        v.row("srow", ui.Box { w: .Fill, gap: 18.0, align: .Center }) { mut v =>
+            poraui.progress_circle(mut v, "h_ring", "System health", i.health.to_f32() / 100.0, t, poraui.ProgressCircle { size: 92.0, thickness: 8.0, show_value: true, color: health_color(i.health) })
+            v.col("sdet", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                poraui.heading(mut v, "s_title", "System health: ${health_word(i.health)}", t, .H3)
+                poraui.text(mut v, "s_disk", "Disk C: ${dfree}% free", t, poraui.Text { size: 13.0 })
+                poraui.text(mut v, "s_ram", "Memory: ${i.ram_load}% used", t, poraui.Text { size: 13.0 })
+                poraui.text(mut v, "s_misc", "Pending reboot: ${onoff(i.pending_reboot)}   Uptime: ${fmt_uptime(i.uptime_secs)}", t, poraui.Text { muted: true, size: 12.5 })
+            }
+        }
+    }
+    poraui.card(mut v, "cleaner_card", t, poraui.Card { gap: 10.0 }) { mut v =>
+        poraui.card_header(mut v) { mut v =>
+            poraui.card_title(mut v, "Disk cleaner", t)
+            poraui.card_description(mut v, "Scan to measure sizes, then clean individual targets. Some targets need administrator rights.", t)
+        }
+        for cid in 0..plat.CLEAN_IDS {
+            v.row("cr_${cid}", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                poraui.pora_icon(mut v, "ic", .Trash2, 16.0, t.muted, "")
+                poraui.text(mut v, "nm", plat.clean_title(cid).clone(), t, poraui.Text { size: 13.5, width: .Fill })
+                poraui.text(mut v, "sz", clean_size_str(s, cid), t, poraui.Text { muted: true, size: 12.5 })
+                poraui.button(mut v, "go", "Clean", t, poraui.Button { variant: .Secondary, size: .Sm, icon: .Some(.Eraser) }, .CleanRun { id: cid })
+            }
+            if cid + 1u64 < plat.CLEAN_IDS { poraui.separator(mut v, "csep_${cid}", .Horizontal, t) }
+        }
+    }
+    poraui.card(mut v, "maint_card", t, poraui.Card { gap: 10.0 }) { mut v =>
+        poraui.card_header(mut v) { mut v =>
+            poraui.card_title(mut v, "System maintenance", t)
+            poraui.card_description(mut v, "SFC and DISM open an elevated console and may take several minutes.", t)
+        }
+        v.row("mr", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            poraui.button(mut v, "sfc", "Run SFC scan", t, poraui.Button { variant: .Outline, icon: .Some(.Flame) }, .SfcRun)
+            poraui.button(mut v, "dism", "Run DISM repair", t, poraui.Button { variant: .Outline, icon: .Some(.Wrench) }, .DismRun)
+            poraui.button(mut v, "dns", "Flush DNS", t, poraui.Button { variant: .Secondary, icon: .Some(.Network) }, .FlushDns)
+        }
+    }
+}
+
+// ---------- Tweaks ----------
+
+fn page_tweaks(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
+    let cur_cat = if s.cats.len() > 0u64 && s.cat < s.cats.len() { s.cats[s.cat].clone() } else { "".clone() }
+    let n = s.defs.len()
+    page_head(mut v, t, "Tweaks", "${n} registry tweaks in ${s.cats.len()} categories", "Re-read", .RefreshCw, .TweakRefresh)
+    if s.cats.len() > 0u64 {
+        let rows = (s.cats.len() + 3u64) / 4u64
+        for r in 0..rows {
+            v.row("catrow_${r}", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                let c0 = r * 4u64
+                let c1 = if c0 + 4u64 < s.cats.len() { c0 + 4u64 } else { s.cats.len() }
+                for c in c0..c1 {
+                    poraui.toggle_button(mut v, "cat_${c}", s.cats[c].clone(), s.cat == c, t, poraui.Button { size: .Sm }, .TweakCat { c: c })
+                }
+            }
+        }
+    }
+    poraui.card(mut v, "tweak_list", t, poraui.Card { gap: 10.0, padding: 14.0 }) { mut v =>
+        for i in 0..s.defs.len() {
+            if s.defs[i].cat == cur_cat {
+                let flag = s.on_flags.len() > i && s.on_flags[i] != 0u8
+                v.row("tr_${i}", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                    v.col("info", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        v.row("ttlrow", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                            poraui.text(mut v, "ttl", s.defs[i].title.clone(), t, poraui.Text { size: 14.0, face: ui.FACE_MEDIUM })
+                            if s.defs[i].admin {
+                                poraui.chip(mut v, "adm", "Admin", t, poraui.Chip { color: .Warning, size: .Sm, icon: .Some(.Shield) })
+                            }
+                        }
+                        poraui.text(mut v, "dsc", s.defs[i].desc.clone(), t, poraui.Text { muted: true, size: 12.0, width: .Fill })
+                    }
+                    poraui.switch(mut v, "tg_${i}", if flag { "On" } else { "Off" }, flag, t, poraui.Choice { color: .Accent, size: .Sm }, .TweakToggle { ix: i, on: !flag })
+                }
+                poraui.separator(mut v, "tsep_${i}", .Horizontal, t)
+            }
+        }
+    }
+}
+
+// ---------- Games ----------
+
+fn ttt_row(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme, row: u64) {
+    let st = v.style(cell_style(t, 26.0))
+    v.row("ttr_${row}", ui.Box { gap: 8.0 }) { mut v =>
+        for col in 0..3u64 {
+            let cell = row * 3u64 + col
+            v.button_box("tt_${cell}", ttt_cell(s, cell), ui.Sizing.Fixed { pt: 84.0 }, ui.Sizing.Fixed { pt: 64.0 }, st, .TttPlay { cell: cell })
+        }
+    }
+}
+
+fn page_games(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
+    let active = if s.game == 0u64 { 0u64 } else { s.game - 1u64 }
+    page_head(mut v, t, "Games", "A little break from system maintenance", "", .Gamepad2, .Tick)
+    poraui.tabs(mut v, "game_tabs", s.game_items.view_of(), active, t, poraui.Tabs { size: .Sm, secondary: true }, |nav: poraui.Navigation| -> Msg { .GameSel { g: nav.index + 1u64 } })
+    if s.game == 1u64 {
+        poraui.card(mut v, "ttt_card", t, poraui.Card { width: ui.Sizing.Fixed { pt: 340.0 }, padding: 20.0, gap: 14.0 }) { mut v =>
+            v.row("thdr", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                v.col("tt", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    poraui.card_title(mut v, "Tic-Tac-Toe", t)
+                    poraui.card_description(mut v, s.ttt_msg.clone(), t)
+                }
+                poraui.button(mut v, "reset", "New game", t, poraui.Button { variant: .Outline, size: .Sm, icon: .Some(.RotateCcw) }, .TttReset)
+            }
+            v.col("grid", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                ttt_row(s, mut v, t, 0u64)
+                ttt_row(s, mut v, t, 1u64)
+                ttt_row(s, mut v, t, 2u64)
+            }
+        }
+    }
+    if s.game == 2u64 {
+        poraui.card(mut v, "guess_card", t, poraui.Card { width: ui.Sizing.Fill, padding: 20.0, gap: 14.0 }) { mut v =>
+            v.row("ghdr", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                v.col("gt", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    poraui.card_title(mut v, "Guess the Number", t)
+                    poraui.card_description(mut v, s.guess_msg.clone(), t)
+                }
+                poraui.chip(mut v, "tries", "${s.guess_tries} tries", t, poraui.Chip { color: .Accent, size: .Sm, icon: .Some(.Target) })
+                poraui.button(mut v, "reset", "New number", t, poraui.Button { variant: .Outline, size: .Sm, icon: .Some(.RotateCcw) }, .GuessReset)
+            }
+            v.col("gboard", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                let st = v.style(cell_style(t, 15.0))
+                for row in 0..2u64 {
+                    v.row("gr_${row}", ui.Box { gap: 5.0 }) { mut v =>
+                        for col in 0..10u64 {
+                            let n = row * 10u64 + col + 1u64
+                            v.button_box("gb_${n}", "${n}", ui.Sizing.Fixed { pt: 40.0 }, ui.Sizing.Fixed { pt: 38.0 }, st, .GuessTry { n: n })
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if s.game == 3u64 {
+        poraui.card(mut v, "react_card", t, poraui.Card { width: ui.Sizing.Fixed { pt: 440.0 }, padding: 20.0, gap: 14.0 }) { mut v =>
+            v.col("rt", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                poraui.card_title(mut v, "Reaction Test", t)
+                poraui.card_description(mut v, s.react_msg.clone(), t)
+            }
+            poraui.chip(mut v, "best", "Best: ${s.react_best} ms", t, poraui.Chip { color: .Accent, size: .Sm, icon: .Some(.Timer) })
+            if s.react_state == 0u64 || s.react_state == 3u64 {
+                poraui.button(mut v, "start", "Start", t, poraui.Button { icon: .Some(.Play) }, .ReactStart)
+            }
+            if s.react_state == 1u64 {
+                let st = v.style(cell_style(t, 15.0))
+                v.button_box("wait", "Wait for green... (clicking now is too early)", ui.Sizing.Fixed { pt: 392.0 }, ui.Sizing.Fixed { pt: 64.0 }, st, .ReactHit)
+            }
+            if s.react_state == 2u64 {
+                let st = v.style(accent_cell_style(t))
+                v.button_box("hit", "CLICK!", ui.Sizing.Fixed { pt: 392.0 }, ui.Sizing.Fixed { pt: 72.0 }, st, .ReactHit)
+            }
+            if s.react_state == 3u64 {
+                poraui.button(mut v, "again", "Try again", t, poraui.Button { variant: .Outline, icon: .Some(.RotateCcw) }, .ReactStart)
+            }
+        }
+    }
+}
+
+// ---------- Editor ----------
+
+fn page_editor(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
+    page_head(mut v, t, "Editor", "Scratch note saved to Documents\\CrimsonToys-note.txt", "Open Notepad", .FileText, .EdOpenNotepad)
+    poraui.card(mut v, "ed_card", t, poraui.Card { gap: 12.0 }) { mut v =>
+        poraui.field(mut v, "note_field", "Scratch note", false, t) { mut v =>
+            poraui.input(mut v, "ed", "Type a note...", s.ed_text.clone(), t, poraui.Input { icon: .Some(.SquarePen), clearable: true }) { move x => .Ed { text: move x } }
+        }
+        v.row("btns", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            poraui.button(mut v, "save", "Save note", t, poraui.Button { icon: .Some(.Save) }, .EdSave)
+            poraui.button(mut v, "load", "Load note", t, poraui.Button { variant: .Secondary, icon: .Some(.FolderOpen) }, .EdLoad)
+            poraui.button(mut v, "clear", "Clear", t, poraui.Button { variant: .Outline, icon: .Some(.Eraser) }, .Ed { text: "".clone() })
+        }
+        if !s.ed_note.is_empty() {
+            poraui.alert(mut v, "ed_alert", t, poraui.Alert { title: s.ed_note.clone(), color: note_color(s.ed_note) }, .None)
+        }
+        poraui.separator(mut v, "ed_sep", .Horizontal, t)
+        poraui.text(mut v, "ed_lbl", "Current text", t, poraui.Text { muted: true, size: 11.5 })
+        poraui.text(mut v, "ed_cur", if s.ed_text.is_empty() { "(empty)".clone() } else { s.ed_text.clone() }, t, poraui.Text { size: 14.0, width: .Fill })
+        poraui.text(mut v, "ed_path", "File: ${s.note_file}", t, poraui.Text { muted: true, size: 11.5, width: .Fill })
+    }
+}
+
+// ---------- Media ----------
+
+fn page_media(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
+    page_head(mut v, t, "Media", "Volume, playback keys and streaming shortcuts", "", .Music2, .Tick)
+    poraui.card(mut v, "vol_card", t, poraui.Card { gap: 12.0 }) { mut v =>
+        poraui.card_header(mut v) { mut v =>
+            poraui.card_title(mut v, "System volume and playback", t)
+            poraui.card_description(mut v, "Sends the same media keys as your keyboard to whichever player has focus.", t)
+        }
+        v.row("r1", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            poraui.button(mut v, "vdown", "Volume Down", t, poraui.Button { variant: .Secondary, icon: .Some(.Volume2) }, .Media { vk: 0xAEu8 })
+            poraui.button(mut v, "vup", "Volume Up", t, poraui.Button { variant: .Secondary, icon: .Some(.Volume2) }, .Media { vk: 0xAFu8 })
+            poraui.button(mut v, "mute", "Mute", t, poraui.Button { variant: .Outline, icon: .Some(.VolumeX) }, .Media { vk: 0xADu8 })
+        }
+        v.row("r2", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            poraui.button(mut v, "prev", "Previous", t, poraui.Button { variant: .Outline, icon: .Some(.SkipBack) }, .Media { vk: 0xB1u8 })
+            poraui.button(mut v, "play", "Play / Pause", t, poraui.Button { icon: .Some(.Play) }, .Media { vk: 0xB3u8 })
+            poraui.button(mut v, "stop", "Stop", t, poraui.Button { variant: .Outline, icon: .Some(.Square) }, .Media { vk: 0xB2u8 })
+            poraui.button(mut v, "next", "Next", t, poraui.Button { variant: .Outline, icon: .Some(.SkipForward) }, .Media { vk: 0xB0u8 })
+        }
+    }
+    poraui.card(mut v, "links_card", t, poraui.Card { gap: 12.0 }) { mut v =>
+        poraui.card_header(mut v) { mut v =>
+            poraui.card_title(mut v, "Open media sites", t)
+            poraui.card_description(mut v, "Opens in your default browser", t)
+        }
+        v.row("l1", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            poraui.button(mut v, "yt", "YouTube", t, poraui.Button { variant: .Outline, icon: .Some(.ExternalLink), trailing: true }, .OpenUrl { which: 0u64 })
+            poraui.button(mut v, "ytm", "YouTube Music", t, poraui.Button { variant: .Outline, icon: .Some(.ExternalLink), trailing: true }, .OpenUrl { which: 1u64 })
+            poraui.button(mut v, "spot", "Spotify", t, poraui.Button { variant: .Outline, icon: .Some(.ExternalLink), trailing: true }, .OpenUrl { which: 2u64 })
+        }
+        v.row("l2", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            poraui.button(mut v, "nf", "Netflix", t, poraui.Button { variant: .Outline, icon: .Some(.ExternalLink), trailing: true }, .OpenUrl { which: 3u64 })
+            poraui.button(mut v, "pv", "Prime Video", t, poraui.Button { variant: .Outline, icon: .Some(.ExternalLink), trailing: true }, .OpenUrl { which: 4u64 })
+            poraui.button(mut v, "tw", "Twitch", t, poraui.Button { variant: .Outline, icon: .Some(.ExternalLink), trailing: true }, .OpenUrl { which: 5u64 })
+        }
+    }
+}
+
+// ---------- Profiles ----------
+
+fn page_profiles(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
+    let applied = 0u64
+    for i in 0..s.on_flags.len() {
+        if s.on_flags[i] != 0u8 { applied += 1u64 }
+    }
+    page_head(mut v, t, "Profiles", "Back up and restore your tweak configuration", "Re-read", .RefreshCw, .TweakRefresh)
+    poraui.card(mut v, "prof_card", t, poraui.Card { gap: 12.0 }) { mut v =>
+        poraui.card_header(mut v) { mut v =>
+            poraui.card_title(mut v, "Tweak profile backup", t)
+            poraui.card_description(mut v, "Export writes the on/off state of all ${s.defs.len()} tweaks (${applied} currently ON) to a small TSV file. Import applies that file back to the registry.", t)
+        }
+        v.row("ptools", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            poraui.button(mut v, "exp", "Export profile", t, poraui.Button { icon: .Some(.Download) }, .ExportProfile)
+            poraui.button(mut v, "imp", "Import profile", t, poraui.Button { variant: .Secondary, icon: .Some(.Upload) }, .ImportProfile)
+            poraui.button(mut v, "ref", "Re-read status", t, poraui.Button { variant: .Outline, icon: .Some(.RefreshCw) }, .TweakRefresh)
+        }
+        if !s.files_note.is_empty() {
+            poraui.alert(mut v, "prof_alert", t, poraui.Alert { title: s.files_note.clone(), color: files_color(s.files_note) }, .None)
+        }
+        poraui.text(mut v, "ppath", "File: ${s.profile_file}", t, poraui.Text { muted: true, size: 11.5, width: .Fill })
+    }
+    poraui.card(mut v, "how_card", t, poraui.Card { gap: 8.0 }) { mut v =>
+        poraui.card_title(mut v, "How it works", t)
+        info_row(mut v, t, "s1", .SlidersHorizontal, "Step 1", "Apply tweaks on the Tweaks page.")
+        info_row(mut v, t, "s2", .Download, "Step 2", "Export to save them as your baseline profile.")
+        info_row(mut v, t, "s3", .Upload, "Step 3", "After a reinstall or on another PC, import the file to re-apply them.")
+        poraui.text(mut v, "pnote", "The profile stores tweak indices and on/off flags; it is intended for the same or a newer CrimsonToys version.", t, poraui.Text { muted: true, size: 12.0, width: .Fill })
+    }
+}
+
+// ---------- Settings ----------
+
+fn page_settings(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
+    let i = s.info
+    page_head(mut v, t, "Settings", "Appearance, theme and about", "", .Settings, .Tick)
+    poraui.card(mut v, "appearance_card", t, poraui.Card { gap: 12.0 }) { mut v =>
+        poraui.card_header(mut v) { mut v =>
+            v.row("ah", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                poraui.pora_icon(mut v, "ic", .Palette, 18.0, t.accent, "")
+                poraui.card_title(mut v, "Appearance", t)
+            }
+            poraui.card_description(mut v, "PoraUI v0.4.0 theme engine: obsidian dark and gallery white with eight accent families.", t)
+        }
+        poraui.switch(mut v, "dark_sw", "Dark appearance", s.dark, t, poraui.Choice { color: .Accent }, .ThemeToggle)
+        poraui.text(mut v, "acc_lbl", "Accent colour", t, poraui.Text { muted: true, size: 11.5 })
+        for r in 0..4u64 {
+            v.row("pal_${r}", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                for c in 0..2u64 {
+                    let idx = r * 2u64 + c
+                    let pp = preset_of(idx)
+                    v.row("cell_${idx}", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                        poraui.color_swatch(mut v, "sw", poraui.core.PickerColor.from_linear(pp.accent(s.dark)), 18.0, t)
+                        poraui.toggle_button(mut v, "preset_${idx}", PRESET_LABELS[idx], pp == t.preset, t, poraui.Button { size: .Sm }, .ThemePreset { p: idx })
+                    }
+                }
+            }
+        }
+    }
+    poraui.card(mut v, "about_card", t, poraui.Card { gap: 12.0 }) { mut v =>
+        v.row("about_row", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+            poraui.avatar(mut v, "logo", "CrimsonToys", t, poraui.Avatar { color: .Accent, size: 44.0 })
+            v.col("at", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                poraui.heading(mut v, "name", "CrimsonToys", t, .H3)
+                poraui.text(mut v, "ver", "Version 0.0.1 - written in Blood, styled with PoraUI on the first-party ui toolkit (Win32 + Direct3D12 + DirectWrite).", t, poraui.Text { muted: true, size: 12.5, width: .Fill })
+            }
+        }
+        v.row("about_chips", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+            poraui.chip(mut v, "os", "${i.os_name} build ${i.os_build}", t, poraui.Chip { color: .Default, size: .Sm, icon: .Some(.Monitor) })
+            poraui.chip(mut v, "adm", "Admin: ${onoff(i.admin)}", t, poraui.Chip { color: if i.admin { .Success } else { .Default }, size: .Sm, icon: .Some(.Shield) })
+            poraui.chip(mut v, "ui", "PoraUI 0.4.0", t, poraui.Chip { color: .Accent, size: .Sm, icon: .Some(.Sparkles) })
+        }
+    }
+    poraui.card(mut v, "notes_card", t, poraui.Card { gap: 8.0 }) { mut v =>
+        poraui.card_title(mut v, "Good to know", t)
+        info_row(mut v, t, "n1", .Shield, "Administrator", "HKLM tweaks, service start/stop and system cleanup need CrimsonToys to run as administrator. Without elevation those actions report failure while HKCU tweaks still work.")
+        info_row(mut v, t, "n2", .Trash2, "Uninstall", "Uninstall launches the vendor's own uninstaller - CrimsonToys never deletes files on your behalf.")
+        info_row(mut v, t, "n3", .Cpu, "Headless diagnostics", "Build the CLI entry (blood build crimsontoys.cli.main -o cli.exe), then run cli.exe info | apps | svc | power | startup | tweaks | clean.")
+        info_row(mut v, t, "n4", .Layers, "Pages", "Home, Apps, Services, Boost, Health, Tweaks, Games, Editor, Media, Profiles, Settings.")
+    }
+}

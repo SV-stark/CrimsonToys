@@ -1,0 +1,93 @@
+/// Headless diagnostics entry: `blood run crimsontoys.cli -- [info|apps|svc|power|startup|tweaks]`
+namespace crimsontoys.cli
+
+fn out_line(s: str) needs { std.sys.Host } {
+    let _ = std.sys.Stdio.write_out("${s}\n") catch { std.sys.IoError { .. } => () }
+}
+
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
+    provide { win.WinReg, win.WinKernel, win.WinShell, win.WinUser } {
+        let args = std.os.args()
+        let mode = if args.len() > 0 { args[0].clone() } else { "info".clone() }
+        if mode == "info" {
+            let i = plat.collect_info()
+            out_line("OS: ${i.os_name} ${i.os_version} (build ${i.os_build})")
+            out_line("Host: ${i.hostname} user=${i.user} admin=${i.admin}")
+            out_line("CPU: ${i.cpu_name} cores=${i.cpu_cores}")
+            out_line("RAM: ${i.ram_load}% load, ${i.ram_avail_kb / 1024u64} MB free of ${i.ram_total_kb / 1024u64} MB")
+            out_line("Disk C: ${i.disk_free_kb / 1024u64} MB free of ${i.disk_total_kb / 1024u64} MB")
+            out_line("GPU: ${i.gpu_name}")
+            out_line("Uptime: ${i.uptime_secs}s battery=${i.has_battery} pct=${i.battery_pct} ac=${i.on_ac}")
+            out_line("Pending reboot: ${i.pending_reboot} health=${i.health}")
+        } else if mode == "apps" {
+            let apps = plat.list_apps()
+            out_line("apps=${apps.len()}")
+            let n = if apps.len() < 10u64 { apps.len() } else { 10u64 }
+            for k in 0..n {
+                let a = apps[k]
+                out_line("- ${a.name} | ${a.version} | ${plat.size_text(a.size_kb)} | ${a.uninstall}")
+            }
+        } else if mode == "svc" {
+            let svcs = plat.list_services()
+            out_line("services=${svcs.len()}")
+            let n = if svcs.len() < 8u64 { svcs.len() } else { 8u64 }
+            for k in 0..n {
+                let s = svcs[k]
+                out_line("- ${s.name} | ${s.display} | ${s.state} | ${s.start_mode}")
+            }
+        } else if mode == "power" {
+            let plans = plat.list_power_plans()
+            out_line("plans=${plans.len()}")
+            for p in plans {
+                out_line("- ${p.guid} | ${p.name} | active=${p.active}")
+            }
+        } else if mode == "startup" {
+            let items = plat.list_startup()
+            out_line("startup=${items.len()}")
+            for s in items {
+                out_line("- ${s.name} | disabled=${s.disabled} | ${s.command}")
+            }
+        } else if mode == "tweaks" {
+            let defs = tweaks.catalog()
+            let cats = tweaks.categories(defs)
+            out_line("tweaks=${defs.len()} categories=${cats.len()}")
+            for d in defs {
+                let on = tweaks.read_is_on(d)
+                out_line("- [${d.cat}] ${d.title} = ${on}")
+            }
+        } else if mode == "debug" {
+            let hk = win.open_key(win.HKCU, "Software", false) ?? 0u64
+            let nmb = Vec.filled<u16>(256, 0u16)
+            let nl: u32 = 256u32
+            let rc = win.WinReg.RegEnumKeyExW(hk, 0u32, mut nmb, mut nl, 0u64, 0u64, 0u64, 0u64)
+            out_line("enumkey rc=${rc} nl=${nl} name=${win.utf16z_to_str(nmb.view_of(), nl.to_u64())}")
+            let _ = win.WinReg.RegCloseKey(hk)
+            let subs = win.enum_subkeys(win.HKLM, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall")
+            let t1 = win.reg_read_str(win.HKLM, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", "ProductName") ?? "<fail1>"
+            out_line("literal_os=${t1}")
+            let t2 = win.reg_read_str(win.HKLM, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Everything", "DisplayName") ?? "<fail2>"
+            out_line("literal_app=${t2}")
+let pv = "Everything".clone()
+            let p9 = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${pv}"
+            let t9 = win.reg_read_str(win.HKLM, p9, "DisplayName") ?? "<fail9>"
+            let t10 = win.reg_read_str(win.HKLM, p9.clone(), "DisplayName") ?? "<fail10>"
+            out_line("interp_app=${t9} cloned=${t10}")
+            
+            let h4 = win.open_key(win.HKLM, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Everything", false) ?? 0u64
+            out_line("open_handle=${h4}")
+            out_line("uninstall_subkeys=${subs.len()}")
+            for s3 in subs {
+                let p3 = "${plat.UNINSTALL_KEY}\\${s3}"
+                let n3 = win.reg_read_str(win.HKLM, p3, "DisplayName") ?? "<none>"
+                out_line("- [${s3}] slen=${s3.len()} plen=${p3.len()} => ${n3}")
+            }
+            let (c3, o3) = plat.run_ps(r#"Get-CimInstance Win32_Service | Select-Object -First 2 | ForEach-Object { "$($_.Name)`t$($_.DisplayName)`t$($_.State)`t$($_.StartMode)`t$($_.Description)".Replace("`r"," ").Replace("`n"," ") }"#)
+            out_line("ps_code=${c3} out_len=${o3.len()}")
+            out_line(o3.trim())        } else if mode == "clean" {
+            for cid in 0..plat.CLEAN_IDS {
+                let kb = plat.clean_size_kb(cid)
+                out_line("- ${plat.clean_title(cid)}: ${kb} KB")
+            }
+        }
+    }
+}

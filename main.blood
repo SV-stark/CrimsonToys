@@ -1,0 +1,19 @@
+namespace crimsontoys
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host, win.WinReg, win.WinKernel, win.WinShell, win.WinUser } {
+        let s = initial_state()
+        let args = std.os.args()
+        if args.len() > 0u64 {
+            let pg = std.num.parse_u64(args[0].trim()) ?? 0u64
+            if pg < PAGES { s.page = pg }
+        }
+        if args.len() > 1u64 && args[1].trim() == "light" {
+            s.dark = false
+            s.theme = make_theme(false, s.preset)
+        }
+        ui.app.run("CrimsonToys", 1040.0, 740.0, move s, draw, |mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>| {
+            handle(mut s, move msg, mut cmds)
+        })
+    }
+}

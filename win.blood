@@ -1,0 +1,376 @@
+/// Win32 bindings and registry helpers (Windows x86-64, Blood 0.0.30).
+namespace win
+
+pub const HKCU: u64 = 0x8000_0001u64
+pub const HKLM: u64 = 0x8000_0002u64
+pub const HKCR: u64 = 0x8000_0000u64
+
+const KEY_READ: u32 = 0x20019u32
+const KEY_WRITE: u32 = 0x20006u32
+
+pub const REG_SZ: u32 = 1u32
+pub const REG_EXPAND_SZ: u32 = 2u32
+pub const REG_BINARY: u32 = 3u32
+pub const REG_DWORD: u32 = 4u32
+pub const REG_QWORD: u32 = 11u32
+
+const ERROR_SUCCESS: i32 = 0
+const ERROR_MORE_DATA: i32 = 234
+
+@target(os = "windows")
+extern service WinReg {
+    fn RegOpenKeyExW(hkey: u64, @ptr subkey: [u16], options: u32, sam: u32, mut out_handle: u64) -> i32 = "RegOpenKeyExW"
+    fn RegQueryValueExW(hkey: u64, @ptr name: [u16], reserved: u64, mut out_type: u32, @ptr mut data: [u8], mut size: u32) -> i32 = "RegQueryValueExW"
+    fn RegSetValueExW(hkey: u64, @ptr name: [u16], reserved: u32, value_type: u32, @ptr data: [u8], size: u32) -> i32 = "RegSetValueExW"
+    fn RegCreateKeyExW(hkey: u64, @ptr subkey: [u16], reserved: u32, @ptr class: [u16], options: u32, sam: u32, sec: u64, mut out_handle: u64, mut disposition: u32) -> i32 = "RegCreateKeyExW"
+    fn RegDeleteValueW(hkey: u64, @ptr name: [u16]) -> i32 = "RegDeleteValueW"
+    fn RegDeleteTreeW(hkey: u64, @ptr subkey: [u16]) -> i32 = "RegDeleteTreeW"
+    fn RegCloseKey(hkey: u64) -> i32 = "RegCloseKey"
+    fn RegEnumKeyExW(hkey: u64, index: u32, @ptr mut name: [u16], mut name_len: u32, reserved: u64, class: u64, class_len: u64, time: u64) -> i32 = "RegEnumKeyExW"
+    fn RegEnumValueW(hkey: u64, index: u32, @ptr mut name: [u16], mut name_len: u32, reserved: u64, mut out_type: u32, @ptr mut data: [u8], mut data_len: u32) -> i32 = "RegEnumValueW"
+}
+
+@target(os = "windows")
+extern service WinKernel {
+    fn GlobalMemoryStatusEx(mut buf: MemStatusEx) -> i32 = "GlobalMemoryStatusEx"
+    fn GetTickCount64() -> u64 = "GetTickCount64"
+    fn GetDiskFreeSpaceExW(@ptr dir: [u16], mut free_to_caller: u64, mut total: u64, mut total_free: u64) -> i32 = "GetDiskFreeSpaceExW"
+    fn GetSystemTimes(mut idle: FileTime, mut kernel: FileTime, mut user: FileTime) -> i32 = "GetSystemTimes"
+    fn GetSystemPowerStatus(mut status: PowerStatus) -> i32 = "GetSystemPowerStatus"
+}
+
+@target(os = "windows")
+extern service WinShell {
+    fn IsUserAnAdmin() -> i32 = "IsUserAnAdmin"
+    fn ShellExecuteW(hwnd: u64, @ptr verb: [u16], @ptr file: [u16], @ptr params: [u16], @ptr dir: [u16], show: i32) -> u64 = "ShellExecuteW"
+}
+
+@target(os = "windows")
+extern service WinUser {
+    fn keybd_event(vk: u8, scan: u8, flags: u32, extra: u64) = "keybd_event"
+    fn GetDpiForSystem() -> u32 = "GetDpiForSystem"
+}
+
+/// Display scale factor (1.0 at 96 DPI, 1.25 at 120 DPI, ...).
+pub fn dpi_scale() -> f32 needs { win.WinUser } {
+    let d = win.WinUser.GetDpiForSystem()
+    if d == 0u32 { 1.0 } else { d.to_f32() / 96.0 }
+}
+
+/// Win64 `MEMORYSTATUSEX` (64 bytes, 8-byte aligned).
+@derive(Copy)
+@repr(C)
+pub struct MemStatusEx {
+    length: u32 = 64u32
+    memory_load: u32 = 0u32
+    total_phys: u64 = 0u64
+    avail_phys: u64 = 0u64
+    total_page_file: u64 = 0u64
+    avail_page_file: u64 = 0u64
+    total_virtual: u64 = 0u64
+    avail_virtual: u64 = 0u64
+    avail_extended_virtual: u64 = 0u64
+}
+
+/// Win32 `FILETIME` (8 bytes).
+@derive(Copy)
+@repr(C)
+pub struct FileTime {
+    lo: u32 = 0u32
+    hi: u32 = 0u32
+}
+
+/// Win32 `SYSTEM_POWER_STATUS` (12 bytes with tail padding).
+@derive(Copy)
+@repr(C)
+pub struct PowerStatus {
+    ac_line: u8 = 0u8
+    battery_flag: u8 = 0u8
+    battery_percent: u8 = 0u8
+    reserved: u8 = 0u8
+    battery_life_seconds: u32 = 0u32
+}
+
+/// A value read from the registry.
+pub struct RegEntry {
+    pub name: str
+    pub kind: u32
+    pub dword: u64
+    pub text: str
+}
+
+// ---------- string helpers ----------
+
+pub fn to_utf16z(s: str) -> Vec<u16> {
+    let v = Vec.new<u16>()
+    for c in s.chars() {
+        v.push(c.to_u16())
+    }
+    v.push(0u16)
+    v
+}
+
+fn decode_units(units: [u16], n: u64) -> str {
+    let out = ""
+    let i = 0u64
+    while i < n {
+        let cu = units[i].to_u32()
+        if cu == 0u32 { break }
+        if cu >= 0xD800u32 && cu <= 0xDBFFu32 && i + 1u64 < n {
+            let lo = units[i + 1u64].to_u32()
+            if lo >= 0xDC00u32 && lo <= 0xDFFFu32 {
+                let cp = 0x10000u32 + ((cu - 0xD800u32) << 10) + (lo - 0xDC00u32)
+                std.text.push_scalar(mut out, cp)
+                i += 2u64
+                continue
+            }
+        }
+        std.text.push_scalar(mut out, cu)
+        i += 1u64
+    }
+    out
+}
+
+pub fn utf16z_to_str(units: [u16], max_len: u64) -> str {
+    let n = if units.len() < max_len { units.len() } else { max_len }
+    decode_units(units, n)
+}
+
+fn bytes_to_str(buf: [u8], size: u64) -> str {
+    let n = if buf.len() < size { buf.len() } else { size }
+    let units = Vec.new<u16>()
+    let i = 0u64
+    while i + 1u64 < n {
+        let cu = buf[i].to_u16() | (buf[i + 1u64].to_u16() << 8)
+        if cu == 0u16 { break }
+        units.push(cu)
+        i += 2u64
+    }
+    decode_units(units.view_of(), units.len())
+}
+// ---------- registry primitives ----------
+
+pub fn open_key(hive: u64, path: str, write: bool) -> Option<u64> needs { WinReg } {
+    let sub = to_utf16z(path)
+    let h: u64 = 0
+    let sam = if write { KEY_WRITE } else { KEY_READ }
+    let rc = WinReg.RegOpenKeyExW(hive, sub, 0u32, sam, mut h)
+    if rc == ERROR_SUCCESS { .Some(h) } else { .None }
+}
+
+pub fn key_exists(hive: u64, path: str) -> bool needs { WinReg } {
+    let k = open_key(hive, path, false) ?? 0u64
+    if k == 0u64 { return false }
+    let _ = WinReg.RegCloseKey(k)
+    true
+}
+
+pub fn create_key(hive: u64, path: str) -> Option<u64> needs { WinReg } {
+    let sub = to_utf16z(path)
+    let empty = to_utf16z("")
+    let h: u64 = 0
+    let disp: u32 = 0
+    let rc = WinReg.RegCreateKeyExW(hive, sub, 0u32, empty, 0u32, KEY_WRITE, 0u64, mut h, mut disp)
+    if rc == ERROR_SUCCESS { .Some(h) } else { .None }
+}
+
+fn raw_read(h: u64, name: str, mut kind: u32) -> Option<Vec<u8>> needs { WinReg } {
+    let nm = to_utf16z(name)
+    let cap = 8192u64
+    let buf = Vec.filled<u8>(cap, 0u8)
+    let size: u32 = 8192u32
+    let rc0 = WinReg.RegQueryValueExW(h, nm, 0u64, mut kind, mut buf, mut size)
+    if rc0 == ERROR_MORE_DATA {
+        let buf2 = Vec.filled<u8>(size.to_u64(), 0u8)
+        let size2: u32 = size
+        let rc1 = WinReg.RegQueryValueExW(h, nm, 0u64, mut kind, mut buf2, mut size2)
+        if rc1 == ERROR_SUCCESS { return .Some(buf2.slice(0, size2.to_u64())) }
+        return .None
+    }
+    if rc0 == ERROR_SUCCESS { .Some(buf.slice(0, size.to_u64())) } else { .None }
+}
+
+pub fn reg_read_dword(hive: u64, path: str, name: str) -> Option<u64> needs { WinReg } {
+    let h = open_key(hive, path, false) ?? 0u64
+    if h == 0u64 { return .None }
+    let kind: u32 = 0
+    let raw = raw_read(h, name, mut kind)
+    let _ = WinReg.RegCloseKey(h)
+    let bytes = raw ?? return .None
+    if bytes.len() < 4 { return .None }
+    let v = bytes[0].to_u64() | (bytes[1].to_u64() << 8) | (bytes[2].to_u64() << 16) | (bytes[3].to_u64() << 24)
+    .Some(v)
+}
+
+pub fn reg_read_str(hive: u64, path: str, name: str) -> Option<str> needs { WinReg } {
+    let h = open_key(hive, path, false) ?? 0u64
+    if h == 0u64 { return .None }
+    let kind: u32 = 0
+    let raw = raw_read(h, name, mut kind)
+    let _ = WinReg.RegCloseKey(h)
+    let bytes = raw ?? return .None
+    if kind == REG_DWORD {
+        if bytes.len() < 4 { return .None }
+        let v = bytes[0].to_u64() | (bytes[1].to_u64() << 8) | (bytes[2].to_u64() << 16) | (bytes[3].to_u64() << 24)
+        return .Some("${v}")
+    }
+    .Some(bytes_to_str(bytes.view_of(), bytes.len()))
+}
+
+pub fn reg_write_dword(hive: u64, path: str, name: str, value: u64) -> bool needs { WinReg } {
+    let h = create_key(hive, path) ?? 0u64
+    if h == 0u64 { return false }
+    let nm = to_utf16z(name)
+    let data = Vec.filled<u8>(4, 0u8)
+    data[0] = (value & 0xFFu64).to_u8()
+    data[1] = ((value >> 8) & 0xFFu64).to_u8()
+    data[2] = ((value >> 16) & 0xFFu64).to_u8()
+    data[3] = ((value >> 24) & 0xFFu64).to_u8()
+    let rc = WinReg.RegSetValueExW(h, nm, 0u32, REG_DWORD, data, 4u32)
+    let _ = WinReg.RegCloseKey(h)
+    rc == ERROR_SUCCESS
+}
+
+pub fn reg_write_str(hive: u64, path: str, name: str, value: str) -> bool needs { WinReg } {
+    let h = create_key(hive, path) ?? 0u64
+    if h == 0u64 { return false }
+    let nm = to_utf16z(name)
+    let units = to_utf16z(value)
+    let out = std.bytes.Bytes.new()
+    for u in units {
+        out.push_u16_le(u)
+    }
+    let data = std.bytes.Bytes.into_vec(move out)
+    let rc = WinReg.RegSetValueExW(h, nm, 0u32, REG_SZ, data, data.len().to_u32())
+    let _ = WinReg.RegCloseKey(h)
+    rc == ERROR_SUCCESS
+}
+
+pub fn reg_delete_value(hive: u64, path: str, name: str) -> bool needs { WinReg } {
+    let h = open_key(hive, path, true) ?? 0u64
+    if h == 0u64 { return false }
+    let nm = to_utf16z(name)
+    let rc = WinReg.RegDeleteValueW(h, nm)
+    let _ = WinReg.RegCloseKey(h)
+    rc == ERROR_SUCCESS
+}
+
+pub fn reg_delete_tree(hive: u64, path: str) -> bool needs { WinReg } {
+    let sub = to_utf16z(path)
+    WinReg.RegDeleteTreeW(hive, sub) == ERROR_SUCCESS
+}
+
+/// Names of the immediate subkeys of `path`.
+pub fn enum_subkeys(hive: u64, path: str) -> Vec<str> needs { WinReg } {
+    let out = Vec.new<str>()
+    let h = open_key(hive, path, false) ?? 0u64
+    if h == 0u64 { return out }
+    let idx = 0u32
+    let blank = to_utf16z("")
+    loop {
+        let name = Vec.filled<u16>(256, 0u16)
+        let nlen: u32 = 256u32
+        let rc = WinReg.RegEnumKeyExW(h, idx, mut name, mut nlen, 0u64, 0u64, 0u64, 0u64)
+        if rc != ERROR_SUCCESS { break }
+        out.push(utf16z_to_str(name.view_of(), nlen.to_u64()))
+        idx += 1u32
+    }
+    let _ = WinReg.RegCloseKey(h)
+    out
+}
+
+/// Reads every value of `path` as `RegEntry` (DWORD/QWORD/string are decoded; other kinds keep kind + empty text).
+pub fn enum_values(hive: u64, path: str) -> Vec<RegEntry> needs { WinReg } {
+    let out = Vec.new<RegEntry>()
+    let h = open_key(hive, path, false) ?? 0u64
+    if h == 0u64 { return out }
+    let idx = 0u32
+    loop {
+        let name = Vec.filled<u16>(512, 0u16)
+        let nlen: u32 = 512u32
+        let kind: u32 = 0
+        let data = Vec.filled<u8>(4096, 0u8)
+        let dlen: u32 = 4096u32
+        let rc = WinReg.RegEnumValueW(h, idx, mut name, mut nlen, 0u64, mut kind, mut data, mut dlen)
+        if rc != ERROR_SUCCESS { break }
+        let rname = if nlen == 0 { "" } else { utf16z_to_str(name.view_of(), nlen.to_u64()).clone() }
+        let dw: u64 = 0u64
+        let txt = ""
+        if kind == REG_DWORD || kind == REG_QWORD {
+            if dlen >= 4 {
+                dw = data[0].to_u64() | (data[1].to_u64() << 8) | (data[2].to_u64() << 16) | (data[3].to_u64() << 24)
+            }
+        } else if kind == REG_SZ || kind == REG_EXPAND_SZ {
+            txt = bytes_to_str(data.view_of(), dlen.to_u64())
+        }
+        out.push(RegEntry { name: move rname, kind: kind, dword: dw, text: move txt })
+        idx += 1u32
+    }
+    let _ = WinReg.RegCloseKey(h)
+    out
+}
+
+// ---------- kernel info ----------
+
+pub fn memory_status() -> MemStatusEx needs { WinKernel } {
+    let ms = MemStatusEx {}
+    let _ = WinKernel.GlobalMemoryStatusEx(mut ms)
+    ms
+}
+
+pub fn uptime_seconds() -> u64 needs { WinKernel } {
+    WinKernel.GetTickCount64() / 1000u64
+}
+
+pub fn disk_space_kb(dir: str) -> (u64, u64, u64) needs { WinKernel } {
+    let d = to_utf16z(dir)
+    let a: u64 = 0
+    let t: u64 = 0
+    let f: u64 = 0
+    let _ = WinKernel.GetDiskFreeSpaceExW(d, mut a, mut t, mut f)
+    (a / 1024u64, t / 1024u64, f / 1024u64)
+}
+
+pub fn cpu_times() -> (u64, u64, u64) needs { WinKernel } {
+    let idle = FileTime {}
+    let kern = FileTime {}
+    let usr = FileTime {}
+    let _ = WinKernel.GetSystemTimes(mut idle, mut kern, mut usr)
+    let i = idle.lo.to_u64() | (idle.hi.to_u64() << 32)
+    let k = kern.lo.to_u64() | (kern.hi.to_u64() << 32)
+    let u = usr.lo.to_u64() | (usr.hi.to_u64() << 32)
+    (i, k, u)
+}
+
+pub fn power_status() -> PowerStatus needs { WinKernel } {
+    let ps = PowerStatus {}
+    let _ = WinKernel.GetSystemPowerStatus(mut ps)
+    ps
+}
+
+pub fn is_admin() -> bool needs { WinShell } {
+    WinShell.IsUserAnAdmin() != 0
+}
+
+fn empty_u16() -> Vec<u16> {
+    let v = Vec.new<u16>()
+    v.push(0u16)
+    v
+}
+
+/// Opens a file, folder, URI or runs a command through the Windows shell.
+pub fn shell_open(target: str, params: str, elevated: bool) -> bool needs { WinShell } {
+    let verb_s = if elevated { "runas" } else { "open" }
+    let verb = to_utf16z(verb_s)
+    let file = to_utf16z(target)
+    let prm = to_utf16z(params)
+    let dir = empty_u16()
+    let r = WinShell.ShellExecuteW(0u64, verb, file, prm, dir, 1i32)
+    r > 32u64
+}
+
+/// Sends a virtual-key media key (volume down/up/mute) to the shell.
+pub fn media_key(vk: u8) needs { WinUser } {
+    WinUser.keybd_event(vk, 0u8, 0u32, 0u64)
+    WinUser.keybd_event(vk, 0u8, 2u32, 0u64)
+}

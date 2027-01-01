@@ -1,0 +1,431 @@
+/// Windows system operations for CrimsonToys (PowerShell / sc / powercfg + registry).
+namespace plat
+
+pub const UNINSTALL_KEY: str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"
+pub const UNINSTALL_KEY_WOW: str = "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall"
+pub const RUN_KEY_HKCU: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+pub const RUN_KEY_HKLM: str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
+pub const RUN_KEY_HKLM32: str = "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run"
+pub const OS_KEY: str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"
+pub const CPU_KEY: str = "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"
+pub const GPU_CLASS_KEY: str = "SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}"
+pub const BACKUP_ROOT: str = "Software\\CrimsonToys\\DisabledRun"
+
+// ---------- process helpers ----------
+
+pub fn run_prog(program: str, args: [str]) -> (i32, str) needs { std.sys.Host } {
+    let cmd = std.sys.command(program)
+    for a in args {
+        std.sys.arg(mut cmd, a)
+    }
+    let out = std.sys.Process.run_status(cmd) ?? std.sys.Output { status: .Code(255u8), stdout: "", stderr: "spawn failed" }
+    let code: i32 = match out.status {
+        .Code { code } => code.to_i32()
+        .Signal { number } => 0i32 - number.to_i32()
+        .Unknown => -1i32
+    }
+    (code, if out.stderr.len() > 0 && out.stdout.is_empty() { out.stderr } else { out.stdout })
+}
+
+pub fn run_ps(script: str) -> (i32, str) needs { std.sys.Host } {
+    run_prog("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script.clone()])
+}
+
+fn first_line(s: str) -> str {
+    let lines = s.lines()
+    for l in lines {
+        let t = l.trim()
+        if !t.is_empty() { return t.clone() }
+    }
+    ""
+}
+
+// ---------- system info ----------
+
+pub struct SysInfo {
+    pub os_name: str = ""
+    pub os_version: str = ""
+    pub os_build: str = ""
+    pub hostname: str = ""
+    pub user: str = ""
+    pub cpu_name: str = ""
+    pub cpu_cores: u64 = 0
+    pub ram_total_kb: u64 = 0
+    pub ram_avail_kb: u64 = 0
+    pub ram_load: u64 = 0
+    pub disk_total_kb: u64 = 0
+    pub disk_free_kb: u64 = 0
+    pub gpu_name: str = ""
+    pub uptime_secs: u64 = 0
+    pub admin: bool = false
+    pub battery_pct: u64 = 0
+    pub has_battery: bool = false
+    pub on_ac: bool = true
+    pub pending_reboot: bool = false
+    pub health: u64 = 100
+    pub cpu_pct: u32 = 0
+}
+
+pub fn pending_reboot() -> bool needs { win.WinReg } {
+    if win.key_exists(win.HKLM, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending") { return true }
+    if win.key_exists(win.HKLM, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired") { return true }
+    false
+}
+
+pub fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(v) { v.clone() } else { fallback }
+}
+
+pub fn gpu_name() -> str needs { win.WinReg } {
+    let subs = win.enum_subkeys(win.HKLM, GPU_CLASS_KEY)
+    for s in subs {
+        if s.len() == 4 && s.starts_with("0") {
+            let d = win.reg_read_str(win.HKLM, "${GPU_CLASS_KEY}\\${s}", "DriverDesc") ?? ""
+            if !d.is_empty() { return d }
+        }
+    }
+    ""
+}
+
+pub fn compute_health(info: SysInfo) -> u64 {
+    let score: i64 = 100i64
+    if info.ram_load > 90u64 { score -= 15i64 } else if info.ram_load > 75u64 { score -= 8i64 }
+    let disk_free_pct = if info.disk_total_kb > 0 { info.disk_free_kb * 100u64 / info.disk_total_kb } else { 100u64 }
+    if disk_free_pct < 5u64 { score -= 25i64 } else if disk_free_pct < 15u64 { score -= 12i64 } else if disk_free_pct < 25u64 { score -= 5i64 }
+    if info.pending_reboot { score -= 10i64 }
+    if info.uptime_secs > 14u64 * 86400u64 { score -= 5i64 }
+    if !info.admin { score -= 0i64 }
+    if score < 0i64 { 0u64 } else { score.to_u64() }
+}
+
+pub fn collect_info() -> SysInfo needs { win.WinReg, win.WinKernel, win.WinShell, std.sys.Host } {
+    let info = SysInfo {}
+    info.os_name = win.reg_read_str(win.HKLM, OS_KEY, "ProductName") ?? "Windows"
+    let disp = win.reg_read_str(win.HKLM, OS_KEY, "DisplayVersion") ?? ""
+    let build = win.reg_read_str(win.HKLM, OS_KEY, "CurrentBuildNumber") ?? ""
+    let ubr = win.reg_read_dword(win.HKLM, OS_KEY, "UBR") ?? 0u64
+    info.os_version = disp
+    info.os_build = "${build}.${ubr}"
+    info.hostname = env_or("COMPUTERNAME", "PC")
+    info.user = env_or("USERNAME", "user")
+    info.cpu_name = (win.reg_read_str(win.HKLM, CPU_KEY, "ProcessorNameString") ?? "CPU").trim().clone()
+    let cores_s = std.sys.Env.var("NUMBER_OF_PROCESSORS") ?? "0"
+    info.cpu_cores = _parse_u64(cores_s)
+    let ms = win.memory_status()
+    info.ram_total_kb = ms.total_phys / 1024u64
+    info.ram_avail_kb = ms.avail_phys / 1024u64
+    info.ram_load = ms.memory_load.to_u64()
+    let (fl, tt, fr) = win.disk_space_kb("C:\\")
+    info.disk_free_kb = fl
+    info.disk_total_kb = tt
+    info.gpu_name = gpu_name()
+    info.uptime_secs = win.uptime_seconds()
+    info.admin = win.is_admin()
+    let ps = win.power_status()
+    info.has_battery = ps.battery_flag != 128u8 && ps.battery_flag != 0u8
+    info.battery_pct = ps.battery_percent.to_u64()
+    info.on_ac = ps.ac_line == 1u8
+    info.pending_reboot = pending_reboot()
+    info.health = compute_health(info)
+    info
+}
+
+pub fn _parse_u64(s: str) -> u64 {
+    std.num.parse_u64(s.trim()) ?? 0u64
+}
+
+/// CPU usage percent from two `GetSystemTimes` samples.
+pub fn cpu_percent(prev_idle: u64, prev_kernel: u64, prev_user: u64, cur_idle: u64, cur_kernel: u64, cur_user: u64) -> u32 {
+    let d_idle = cur_idle - prev_idle
+    let d_kern = cur_kernel - prev_kernel
+    let d_user = cur_user - prev_user
+    let total = d_kern + d_user
+    if total == 0u64 { return 0u32 }
+    let busy = if total > d_idle { total - d_idle } else { 0u64 }
+    (busy * 100u64 / total).to_u32()
+}
+
+// ---------- installed apps ----------
+
+pub struct AppInfo {
+    pub name: str = ""
+    pub version: str = ""
+    pub publisher: str = ""
+    pub uninstall: str = ""
+    pub location: str = ""
+    pub size_kb: u64 = 0
+}
+
+fn scan_uninstall(hive: u64, root: str, mut out: Vec<AppInfo>) needs { win.WinReg } {
+    for sub in win.enum_subkeys(hive, root) {
+        let path = "${root}\\${sub}"
+        let comp = win.reg_read_dword(hive, path, "SystemComponent") ?? 0u64
+        if comp == 1u64 { continue }
+        let parent = win.reg_read_str(hive, path, "ParentKeyName") ?? ""
+        if !parent.is_empty() { continue }
+        let name = win.reg_read_str(hive, path, "DisplayName") ?? ""
+        if name.trim().is_empty() { continue }
+        let ver = win.reg_read_str(hive, path, "DisplayVersion") ?? ""
+        let pubr = win.reg_read_str(hive, path, "Publisher") ?? ""
+        let unins = win.reg_read_str(hive, path, "UninstallString") ?? ""
+        if unins.trim().is_empty() { continue }
+        let loc = win.reg_read_str(hive, path, "InstallLocation") ?? ""
+        let size = win.reg_read_dword(hive, path, "EstimatedSize") ?? 0u64
+        out.push(AppInfo { name: name.trim().clone(), version: ver.trim().clone(), publisher: pubr.trim().clone(), uninstall: unins.trim().clone(), location: loc.clone(), size_kb: size })
+    }
+}
+
+pub fn list_apps() -> Vec<AppInfo> needs { win.WinReg } {
+    let out = Vec.new<AppInfo>()
+    scan_uninstall(win.HKLM, UNINSTALL_KEY, mut out)
+    scan_uninstall(win.HKLM, UNINSTALL_KEY_WOW, mut out)
+    scan_uninstall(win.HKCU, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall", mut out)
+    out.sort_by(|a: AppInfo, b: AppInfo| -> std.Ordering { std.text.cmp(a.name, b.name) })
+    out
+}
+
+pub fn uninstall_app(app: AppInfo) -> bool needs { std.sys.Host, win.WinShell } {
+    let u = app.uninstall.trim()
+    // Command-line uninstallers: run via cmd start so the uninstaller gets its own window.
+    win.shell_open("cmd.exe", "/d /c start \"\" ${u}", false)
+}
+
+pub fn size_text(kb: u64) -> str {
+    if kb >= 1048576u64 { "${kb / 1048576u64}.${(kb % 1048576u64) * 10u64 / 1048576u64} GB" }
+    else if kb >= 1024u64 { "${kb / 1024u64} MB" }
+    else { "${kb} KB" }
+}
+
+// ---------- services ----------
+
+pub struct SvcInfo {
+    pub name: str = ""
+    pub display: str = ""
+    pub state: str = ""
+    pub start_mode: str = ""
+    pub desc: str = ""
+}
+
+pub fn list_services() -> Vec<SvcInfo> needs { std.sys.Host } {
+    let out = Vec.new<SvcInfo>()
+    let script = r#"Get-CimInstance Win32_Service | ForEach-Object { "$($_.Name)`t$($_.DisplayName)`t$($_.State)`t$($_.StartMode)`t$($_.Description)".Replace("`r"," ").Replace("`n"," ") }"#
+    let (_, text) = run_ps(script)
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        let parts = t.split("\t")
+        if parts.len() < 4 { continue }
+        let d = if parts.len() > 4 { parts[4].trim().clone() } else { "" }
+        let disp = parts[1].trim()
+        out.push(SvcInfo { name: parts[0].trim().clone(), display: if disp.is_empty() { parts[0].trim().clone() } else { disp.clone() }, state: parts[2].trim().clone(), start_mode: parts[3].trim().clone(), desc: d })
+    }
+    out
+}
+
+/// Action codes: 0 start, 1 stop, 2 restart, 3 auto, 4 manual, 5 disabled.
+pub fn svc_action(name: str, action: u64) -> (bool, str) needs { std.sys.Host } {
+    let (code, out) = match action {
+        0u64 => run_prog("sc.exe", ["start", name.clone()])
+        1u64 => run_prog("sc.exe", ["stop", name.clone()])
+        2u64 => {
+            let _ = run_prog("sc.exe", ["stop", name.clone()])
+            run_prog("sc.exe", ["start", name.clone()])
+        }
+        3u64 => run_prog("sc.exe", ["config", name.clone(), "start=", "auto"])
+        4u64 => run_prog("sc.exe", ["config", name.clone(), "start=", "demand"])
+        _ => run_prog("sc.exe", ["config", name.clone(), "start=", "disabled"])
+    }
+    (code == 0i32, first_line(out))
+}
+
+// ---------- power plans ----------
+
+pub struct PowerPlan {
+    pub guid: str = ""
+    pub name: str = ""
+    pub active: bool = false
+}
+
+pub fn list_power_plans() -> Vec<PowerPlan> needs { std.sys.Host } {
+    let out = Vec.new<PowerPlan>()
+    let (_, text) = run_prog("powercfg.exe", ["/list"])
+    for line in text.lines() {
+        let t = line.trim()
+        if !t.starts_with("Power Scheme GUID:") { continue }
+        let rest = t[19..].trim()
+        let guid = rest.split(" ")[0].trim().clone()
+        let active = rest.ends_with("*")
+        let a = rest.find("(") ?? 999999u64
+        let b = rest.find(")") ?? 0u64
+        let name = if a < b && a != 999999u64 { rest[(a + 1)..b].trim().clone() } else { guid.clone() }
+        out.push(PowerPlan { guid: guid, name: name, active: active })
+    }
+    out
+}
+
+pub fn set_power_plan(guid: str) -> bool needs { std.sys.Host } {
+    let (code, _) = run_prog("powercfg.exe", ["/setactive", guid.clone()])
+    code == 0i32
+}
+
+pub fn add_ultimate_plan() -> bool needs { std.sys.Host } {
+    let (code, _) = run_prog("powercfg.exe", ["-duplicatescheme", "e9a42b02-d5df-448d-aa00-03f14749eb61"])
+    code == 0i32
+}
+
+// ---------- startup items ----------
+
+pub struct StartupItem {
+    pub name: str = ""
+    pub command: str = ""
+    pub hive: u64 = 0u64
+    pub key: str = ""
+    pub disabled: bool = false
+}
+
+fn scan_run(hive: u64, key: str, mut out: Vec<StartupItem>) needs { win.WinReg } {
+    for e in win.enum_values(hive, key) {
+        if e.name.is_empty() { continue }
+        out.push(StartupItem { name: e.name.clone(), command: e.text.clone(), hive: hive, key: key.clone(), disabled: false })
+    }
+}
+
+fn backup_path(key: str) -> str {
+    if key == RUN_KEY_HKCU { "${BACKUP_ROOT}\\HKCU" }
+    else if key == RUN_KEY_HKLM { "${BACKUP_ROOT}\\HKLM" }
+    else { "${BACKUP_ROOT}\\HKLM32" }
+}
+
+fn scan_disabled(key: str, mut out: Vec<StartupItem>) needs { win.WinReg } {
+    let hive = if key == RUN_KEY_HKCU { win.HKCU } else { win.HKLM }
+    let bp = backup_path(key)
+    for e in win.enum_values(win.HKCU, bp) {
+        if e.name.is_empty() { continue }
+        out.push(StartupItem { name: e.name.clone(), command: e.text.clone(), hive: hive, key: key.clone(), disabled: true })
+    }
+}
+
+pub fn list_startup() -> Vec<StartupItem> needs { win.WinReg } {
+    let out = Vec.new<StartupItem>()
+    scan_run(win.HKCU, RUN_KEY_HKCU, mut out)
+    scan_run(win.HKLM, RUN_KEY_HKLM, mut out)
+    scan_run(win.HKLM, RUN_KEY_HKLM32, mut out)
+    scan_disabled(RUN_KEY_HKCU, mut out)
+    scan_disabled(RUN_KEY_HKLM, mut out)
+    scan_disabled(RUN_KEY_HKLM32, mut out)
+    out
+}
+
+pub fn toggle_startup(item: StartupItem) -> bool needs { win.WinReg } {
+    if item.disabled {
+        let ok = win.reg_write_str(item.hive, item.key, item.name, item.command)
+        if ok { let _ = win.reg_delete_value(win.HKCU, backup_path(item.key), item.name) }
+        ok
+    } else {
+        let ok = win.reg_write_str(win.HKCU, backup_path(item.key), item.name, item.command)
+        if ok { let _ = win.reg_delete_value(item.hive, item.key, item.name) }
+        ok
+    }
+}
+
+// ---------- health / cleaner ----------
+
+pub const CLEAN_IDS: u64 = 6u64
+
+pub fn clean_title(id: u64) -> str {
+    match id {
+        0u64 => "User temp files"
+        1u64 => "Windows temp files"
+        2u64 => "Recycle Bin"
+        3u64 => "Windows Update cache"
+        4u64 => "Delivery Optimization cache"
+        _ => "Thumbnail cache"
+    }
+}
+
+pub fn clean_path_ps(id: u64) -> str {
+    match id {
+        0u64 => r#"$env:TEMP"#
+        1u64 => r#"$env:SystemRoot + "\Temp""#
+        2u64 => ""
+        3u64 => r#"$env:SystemRoot + "\SoftwareDistribution\Download""#
+        4u64 => ""
+        _ => r#"$env:LOCALAPPDATA + "\Microsoft\Windows\Explorer""#
+    }
+}
+
+/// Size of a clean target in KB (0 if unknown).
+pub fn clean_size_kb(id: u64) -> u64 needs { std.sys.Host } {
+    let script = match id {
+        0u64 => r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; $s=(Get-ChildItem -LiteralPath $env:TEMP -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum; if($s){[math]::Floor($s/1KB)}else{0}"#
+        1u64 => r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; $s=(Get-ChildItem -LiteralPath ($env:SystemRoot + "\Temp") -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum; if($s){[math]::Floor($s/1KB)}else{0}"#
+        2u64 => "0"
+        3u64 => r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; $s=(Get-ChildItem -LiteralPath ($env:SystemRoot + "\SoftwareDistribution\Download") -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum; if($s){[math]::Floor($s/1KB)}else{0}"#
+        4u64 => "0"
+        _ => r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; $s=(Get-ChildItem -LiteralPath ($env:LOCALAPPDATA + "\Microsoft\Windows\Explorer") -Filter "thumbcache_*.db" -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum; if($s){[math]::Floor($s/1KB)}else{0}"#
+    }
+    let (_, out) = run_ps(script)
+    _parse_u64(first_line(out))
+}
+
+pub fn clean_run(id: u64) -> bool needs { std.sys.Host } {
+    let script = match id {
+        0u64 => r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-ChildItem -LiteralPath $env:TEMP -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue; 'done'"#
+        1u64 => r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-ChildItem -LiteralPath ($env:SystemRoot + "\Temp") -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue; 'done'"#
+        2u64 => r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; Clear-RecycleBin -Force -ErrorAction SilentlyContinue; 'done'"#
+        3u64 => r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-ChildItem -LiteralPath ($env:SystemRoot + "\SoftwareDistribution\Download") -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue; 'done'"#
+        4u64 => r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; Delete-DeliveryOptimizationCache -Force -ErrorAction SilentlyContinue; 'done'"#
+        _ => r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-ChildItem -LiteralPath ($env:LOCALAPPDATA + "\Microsoft\Windows\Explorer") -Filter "thumbcache_*.db" -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue; 'done'"#
+    }
+    let (code, _) = run_ps(script)
+    code == 0i32
+}
+
+pub fn flush_dns() -> bool needs { std.sys.Host } {
+    let (code, _) = run_prog("ipconfig.exe", ["/flushdns"])
+    code == 0i32
+}
+
+pub fn run_elevated(exe: str, params: str) -> bool needs { win.WinShell } {
+    win.shell_open(exe, params, true)
+}
+
+pub fn open_settings(uri: str) -> bool needs { win.WinShell } {
+    win.shell_open(uri, "", false)
+}
+
+// ---------- media ----------
+
+pub fn volume_step(up: bool) needs { win.WinUser } {
+    if up { win.media_key(0xAFu8) } else { win.media_key(0xAEu8) }
+}
+
+pub fn volume_mute() needs { win.WinUser } {
+    win.media_key(0xADu8)
+}
+
+// ---------- clock ----------
+
+pub fn now_ns() -> u64 {
+    std.perf.now_ns()
+}
+
+pub fn set_startup(hive: u64, key: str, name: str, cmd: str, disabled: bool) -> bool needs { win.WinReg } {
+    if disabled {
+        let ok = win.reg_write_str(hive, key, name, cmd)
+        if ok { let _ = win.reg_delete_value(win.HKCU, backup_path(key), name) }
+        ok
+    } else {
+        let ok = win.reg_write_str(win.HKCU, backup_path(key), name, cmd)
+        if ok { let _ = win.reg_delete_value(hive, key, name) }
+        ok
+    }
+}
+
+pub fn launch_uninstall(u: str) -> bool needs { win.WinShell } {
+    win.shell_open("cmd.exe", "/d /c start \"\" ${u}", false)
+}
+
+pub fn open_url(url: str) -> bool needs { win.WinShell } {
+    win.shell_open(url, "", false)
+}

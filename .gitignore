@@ -1,0 +1,15 @@
+# Build & toolchain artifacts
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/crimsontoys
+
+# OS / editor noise
+Thumbs.db
+desktop.ini
+.DS_Store

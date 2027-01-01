@@ -135,7 +135,36 @@ pub fn catalog() -> Vec<TweakDef> {
     v
 }
 
-pub fn read_is_on(t: TweakDef) -> bool needs { win.WinReg } {
+pub fn key(t: TweakDef) -> str {
+    let hive_s = if t.hive == win.HKLM { "HKLM" } else { "HKCU" }
+    "${hive_s}|${t.path}|${t.value}"
+}
+
+pub fn preset_mask(name: str, t: TweakDef) -> Option<bool> {
+    if name == "privacy" {
+        if t.cat == "Ads & Suggestions" || t.cat == "Privacy" || t.cat == "Search & AI" {
+            return .Some(true)
+        }
+        return .None
+    }
+    if name == "gaming" {
+        if t.cat == "Gaming" { return .Some(true) }
+        if t.value == "PowerThrottlingOff" || t.value == "EnableTransparency" || t.value == "MinAnimate" {
+            return .Some(true)
+        }
+        return .None
+    }
+    if name == "minimal" {
+        if t.cat == "Ads & Suggestions" || t.cat == "Taskbar & Start" { return .Some(true) }
+        if t.value == "Hidden" || t.value == "HideFileExt" || t.value == "LongPathsEnabled" {
+            return .Some(true)
+        }
+        return .None
+    }
+    .None
+}
+
+pub fn read_is_on(t: TweakDef) -> bool needs { win.WinReg, win.WinKernel } {
     if t.kind == 1u8 {
         let v = win.reg_read_str(t.hive, t.path, t.value) ?? ""
         v.trim() == t.on_txt.trim()

@@ -3,7 +3,7 @@
 <p align="center"><b>A native Windows 10/11 control center written entirely in Blood.</b></p>
 
 <p align="center">
-  <a href="https://github.com/SV-stark/CrimsonToys/releases"><img src="https://img.shields.io/badge/release-v0.0.1-c41224?style=flat&colorA=111111&colorB=c41224" alt="Release"></a>
+  <a href="https://github.com/SV-stark/CrimsonToys/releases"><img src="https://img.shields.io/badge/release-v0.0.2-c41224?style=flat&colorA=111111&colorB=c41224" alt="Release"></a>
   <img src="https://img.shields.io/badge/platform-Windows_10%2F11-c41224?style=flat&colorA=111111&colorB=c41224" alt="Windows 10/11">
   <img src="https://img.shields.io/badge/GUI-2.17_MB-c41224?style=flat&colorA=111111&colorB=c41224" alt="GUI Size">
   <img src="https://img.shields.io/badge/CLI-0.75_MB-c41224?style=flat&colorA=111111&colorB=c41224" alt="CLI Size">
@@ -92,9 +92,9 @@ Without elevation:
 
 ## Comparison
 
-Honest feature-by-feature comparison between **CrimsonToys (`v0.0.1`)** and **Wintoys**:
+Honest feature-by-feature comparison between **CrimsonToys (`v0.0.2`)** and **Wintoys**:
 
-| Category | **CrimsonToys (`v0.0.1`)** | **Wintoys** |
+| Category | **CrimsonToys (`v0.0.2`)** | **Wintoys** |
 | :--- | :--- | :--- |
 | **Language & Runtime** | Pure [Blood](https://github.com/anomalyco/blood) (`0.0.30`), native machine code, zero runtime dependencies | C# / .NET + Windows App SDK |
 | **UI Stack** | PoraUI (`v0.4.0`) on Blood `ui` (Win32 + Direct3D 12 + DirectWrite) | WinUI 3 (Fluent Design, Mica / Acrylic) |

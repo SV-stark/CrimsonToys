@@ -1,6 +1,6 @@
 Package {
     name: "crimsontoys"
-    version: "0.0.1"
+    version: "0.0.2"
     entry: "crimsontoys.main"
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
@@ -16,7 +16,8 @@ Package {
             "RegDeleteValueW", "RegDeleteTreeW", "RegCloseKey", "RegEnumKeyExW", "RegEnumValueW",
             "GlobalMemoryStatusEx", "GetTickCount64", "GetDiskFreeSpaceExW",
             "GetSystemTimes", "GetSystemPowerStatus", "IsUserAnAdmin",
-            "ShellExecuteW", "keybd_event", "GetDpiForSystem"
+            "ShellExecuteW", "keybd_event", "GetDpiForSystem",
+            "ExpandEnvironmentStringsW", "GetModuleFileNameW"
         ]
         windows: Link { libs: ["advapi32", "kernel32", "shell32", "user32"] }
     }

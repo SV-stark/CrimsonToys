@@ -37,6 +37,8 @@ extern service WinKernel {
     fn GetDiskFreeSpaceExW(@ptr dir: [u16], mut free_to_caller: u64, mut total: u64, mut total_free: u64) -> i32 = "GetDiskFreeSpaceExW"
     fn GetSystemTimes(mut idle: FileTime, mut kernel: FileTime, mut user: FileTime) -> i32 = "GetSystemTimes"
     fn GetSystemPowerStatus(mut status: PowerStatus) -> i32 = "GetSystemPowerStatus"
+    fn ExpandEnvironmentStringsW(@ptr src: [u16], @ptr mut dst: [u16], size: u32) -> u32 = "ExpandEnvironmentStringsW"
+    fn GetModuleFileNameW(module: u64, @ptr mut buf: [u16], size: u32) -> u32 = "GetModuleFileNameW"
 }
 
 @target(os = "windows")
@@ -176,9 +178,9 @@ pub fn create_key(hive: u64, path: str) -> Option<u64> needs { WinReg } {
 
 fn raw_read(h: u64, name: str, mut kind: u32) -> Option<Vec<u8>> needs { WinReg } {
     let nm = to_utf16z(name)
-    let cap = 8192u64
+    let cap = 512u64
     let buf = Vec.filled<u8>(cap, 0u8)
-    let size: u32 = 8192u32
+    let size: u32 = 512u32
     let rc0 = WinReg.RegQueryValueExW(h, nm, 0u64, mut kind, mut buf, mut size)
     if rc0 == ERROR_MORE_DATA {
         let buf2 = Vec.filled<u8>(size.to_u64(), 0u8)
@@ -202,7 +204,7 @@ pub fn reg_read_dword(hive: u64, path: str, name: str) -> Option<u64> needs { Wi
     .Some(v)
 }
 
-pub fn reg_read_str(hive: u64, path: str, name: str) -> Option<str> needs { WinReg } {
+pub fn reg_read_str(hive: u64, path: str, name: str) -> Option<str> needs { WinReg, WinKernel } {
     let h = open_key(hive, path, false) ?? 0u64
     if h == 0u64 { return .None }
     let kind: u32 = 0
@@ -214,7 +216,8 @@ pub fn reg_read_str(hive: u64, path: str, name: str) -> Option<str> needs { WinR
         let v = bytes[0].to_u64() | (bytes[1].to_u64() << 8) | (bytes[2].to_u64() << 16) | (bytes[3].to_u64() << 24)
         return .Some("${v}")
     }
-    .Some(bytes_to_str(bytes.view_of(), bytes.len()))
+    let s = bytes_to_str(bytes.view_of(), bytes.len())
+    if kind == REG_EXPAND_SZ { .Some(expand_env(s)) } else { .Some(s) }
 }
 
 pub fn reg_write_dword(hive: u64, path: str, name: str, value: u64) -> bool needs { WinReg } {
@@ -280,7 +283,7 @@ pub fn enum_subkeys(hive: u64, path: str) -> Vec<str> needs { WinReg } {
 }
 
 /// Reads every value of `path` as `RegEntry` (DWORD/QWORD/string are decoded; other kinds keep kind + empty text).
-pub fn enum_values(hive: u64, path: str) -> Vec<RegEntry> needs { WinReg } {
+pub fn enum_values(hive: u64, path: str) -> Vec<RegEntry> needs { WinReg, WinKernel } {
     let out = Vec.new<RegEntry>()
     let h = open_key(hive, path, false) ?? 0u64
     if h == 0u64 { return out }
@@ -296,12 +299,24 @@ pub fn enum_values(hive: u64, path: str) -> Vec<RegEntry> needs { WinReg } {
         let rname = if nlen == 0 { "" } else { utf16z_to_str(name.view_of(), nlen.to_u64()).clone() }
         let dw: u64 = 0u64
         let txt = ""
-        if kind == REG_DWORD || kind == REG_QWORD {
+        if kind == REG_DWORD {
             if dlen >= 4 {
                 dw = data[0].to_u64() | (data[1].to_u64() << 8) | (data[2].to_u64() << 16) | (data[3].to_u64() << 24)
             }
+        } else if kind == REG_QWORD {
+            if dlen >= 8 {
+                dw = data[0].to_u64()
+                    | (data[1].to_u64() << 8)
+                    | (data[2].to_u64() << 16)
+                    | (data[3].to_u64() << 24)
+                    | (data[4].to_u64() << 32)
+                    | (data[5].to_u64() << 40)
+                    | (data[6].to_u64() << 48)
+                    | (data[7].to_u64() << 56)
+            }
         } else if kind == REG_SZ || kind == REG_EXPAND_SZ {
-            txt = bytes_to_str(data.view_of(), dlen.to_u64())
+            let s = bytes_to_str(data.view_of(), dlen.to_u64())
+            txt = if kind == REG_EXPAND_SZ { expand_env(s) } else { s }
         }
         out.push(RegEntry { name: move rname, kind: kind, dword: dw, text: move txt })
         idx += 1u32
@@ -367,6 +382,28 @@ pub fn shell_open(target: str, params: str, elevated: bool) -> bool needs { WinS
     let dir = empty_u16()
     let r = WinShell.ShellExecuteW(0u64, verb, file, prm, dir, 1i32)
     r > 32u64
+}
+
+pub fn expand_env(s: str) -> str needs { WinKernel } {
+    if !s.contains("%") { return s.clone() }
+    let src = to_utf16z(s)
+    let buf = Vec.filled<u16>(1024, 0u16)
+    let n = WinKernel.ExpandEnvironmentStringsW(src, mut buf, 1024u32)
+    if n == 0u32 { return s.clone() }
+    if n > 1024u32 {
+        let buf2 = Vec.filled<u16>(n.to_u64(), 0u16)
+        let n2 = WinKernel.ExpandEnvironmentStringsW(src, mut buf2, n)
+        if n2 == 0u32 { return s.clone() }
+        return utf16z_to_str(buf2.view_of(), n2.to_u64())
+    }
+    utf16z_to_str(buf.view_of(), n.to_u64())
+}
+
+pub fn exe_path() -> str needs { WinKernel } {
+    let buf = Vec.filled<u16>(1024, 0u16)
+    let n = WinKernel.GetModuleFileNameW(0u64, mut buf, 1024u32)
+    if n == 0u32 { return "" }
+    utf16z_to_str(buf.view_of(), n.to_u64())
 }
 
 /// Sends a virtual-key media key (volume down/up/mute) to the shell.

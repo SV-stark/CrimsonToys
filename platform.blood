@@ -76,7 +76,7 @@ pub fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
     if std.sys.Env.var(name) is .Some(v) { v.clone() } else { fallback }
 }
 
-pub fn gpu_name() -> str needs { win.WinReg } {
+pub fn gpu_name() -> str needs { win.WinReg, win.WinKernel } {
     let subs = win.enum_subkeys(win.HKLM, GPU_CLASS_KEY)
     for s in subs {
         if s.len() == 4 && s.starts_with("0") {
@@ -98,8 +98,7 @@ pub fn compute_health(info: SysInfo) -> u64 {
     if score < 0i64 { 0u64 } else { score.to_u64() }
 }
 
-pub fn collect_info() -> SysInfo needs { win.WinReg, win.WinKernel, win.WinShell, std.sys.Host } {
-    let info = SysInfo {}
+pub fn collect_static_info(mut info: SysInfo) needs { win.WinReg, win.WinKernel, win.WinShell, std.sys.Host } {
     info.os_name = win.reg_read_str(win.HKLM, OS_KEY, "ProductName") ?? "Windows"
     let disp = win.reg_read_str(win.HKLM, OS_KEY, "DisplayVersion") ?? ""
     let build = win.reg_read_str(win.HKLM, OS_KEY, "CurrentBuildNumber") ?? ""
@@ -111,22 +110,31 @@ pub fn collect_info() -> SysInfo needs { win.WinReg, win.WinKernel, win.WinShell
     info.cpu_name = (win.reg_read_str(win.HKLM, CPU_KEY, "ProcessorNameString") ?? "CPU").trim().clone()
     let cores_s = std.sys.Env.var("NUMBER_OF_PROCESSORS") ?? "0"
     info.cpu_cores = _parse_u64(cores_s)
+    info.gpu_name = gpu_name()
+    info.admin = win.is_admin()
+    info.pending_reboot = pending_reboot()
+}
+
+pub fn refresh_live_info(mut info: SysInfo) needs { win.WinKernel } {
     let ms = win.memory_status()
     info.ram_total_kb = ms.total_phys / 1024u64
     info.ram_avail_kb = ms.avail_phys / 1024u64
     info.ram_load = ms.memory_load.to_u64()
-    let (fl, tt, fr) = win.disk_space_kb("C:\\")
+    let (fl, tt, _) = win.disk_space_kb("C:\\")
     info.disk_free_kb = fl
     info.disk_total_kb = tt
-    info.gpu_name = gpu_name()
     info.uptime_secs = win.uptime_seconds()
-    info.admin = win.is_admin()
     let ps = win.power_status()
     info.has_battery = ps.battery_flag != 128u8 && ps.battery_flag != 0u8
     info.battery_pct = ps.battery_percent.to_u64()
     info.on_ac = ps.ac_line == 1u8
-    info.pending_reboot = pending_reboot()
     info.health = compute_health(info)
+}
+
+pub fn collect_info() -> SysInfo needs { win.WinReg, win.WinKernel, win.WinShell, std.sys.Host } {
+    let info = SysInfo {}
+    collect_static_info(mut info)
+    refresh_live_info(mut info)
     info
 }
 
@@ -136,13 +144,14 @@ pub fn _parse_u64(s: str) -> u64 {
 
 /// CPU usage percent from two `GetSystemTimes` samples.
 pub fn cpu_percent(prev_idle: u64, prev_kernel: u64, prev_user: u64, cur_idle: u64, cur_kernel: u64, cur_user: u64) -> u32 {
-    let d_idle = cur_idle - prev_idle
-    let d_kern = cur_kernel - prev_kernel
-    let d_user = cur_user - prev_user
+    let d_idle = if cur_idle >= prev_idle { cur_idle - prev_idle } else { 0u64 }
+    let d_kern = if cur_kernel >= prev_kernel { cur_kernel - prev_kernel } else { 0u64 }
+    let d_user = if cur_user >= prev_user { cur_user - prev_user } else { 0u64 }
     let total = d_kern + d_user
     if total == 0u64 { return 0u32 }
     let busy = if total > d_idle { total - d_idle } else { 0u64 }
-    (busy * 100u64 / total).to_u32()
+    let pct = busy * 100u64 / total
+    (if pct > 100u64 { 100u64 } else { pct }).to_u32()
 }
 
 // ---------- installed apps ----------
@@ -156,7 +165,7 @@ pub struct AppInfo {
     pub size_kb: u64 = 0
 }
 
-fn scan_uninstall(hive: u64, root: str, mut out: Vec<AppInfo>) needs { win.WinReg } {
+fn scan_uninstall(hive: u64, root: str, mut out: Vec<AppInfo>) needs { win.WinReg, win.WinKernel } {
     for sub in win.enum_subkeys(hive, root) {
         let path = "${root}\\${sub}"
         let comp = win.reg_read_dword(hive, path, "SystemComponent") ?? 0u64
@@ -175,7 +184,7 @@ fn scan_uninstall(hive: u64, root: str, mut out: Vec<AppInfo>) needs { win.WinRe
     }
 }
 
-pub fn list_apps() -> Vec<AppInfo> needs { win.WinReg } {
+pub fn list_apps() -> Vec<AppInfo> needs { win.WinReg, win.WinKernel } {
     let out = Vec.new<AppInfo>()
     scan_uninstall(win.HKLM, UNINSTALL_KEY, mut out)
     scan_uninstall(win.HKLM, UNINSTALL_KEY_WOW, mut out)
@@ -184,10 +193,8 @@ pub fn list_apps() -> Vec<AppInfo> needs { win.WinReg } {
     out
 }
 
-pub fn uninstall_app(app: AppInfo) -> bool needs { std.sys.Host, win.WinShell } {
-    let u = app.uninstall.trim()
-    // Command-line uninstallers: run via cmd start so the uninstaller gets its own window.
-    win.shell_open("cmd.exe", "/d /c start \"\" ${u}", false)
+pub fn uninstall_app(app: AppInfo) -> bool needs { win.WinShell } {
+    launch_uninstall(app.uninstall)
 }
 
 pub fn size_text(kb: u64) -> str {
@@ -283,7 +290,7 @@ pub struct StartupItem {
     pub disabled: bool = false
 }
 
-fn scan_run(hive: u64, key: str, mut out: Vec<StartupItem>) needs { win.WinReg } {
+fn scan_run(hive: u64, key: str, mut out: Vec<StartupItem>) needs { win.WinReg, win.WinKernel } {
     for e in win.enum_values(hive, key) {
         if e.name.is_empty() { continue }
         out.push(StartupItem { name: e.name.clone(), command: e.text.clone(), hive: hive, key: key.clone(), disabled: false })
@@ -296,7 +303,7 @@ fn backup_path(key: str) -> str {
     else { "${BACKUP_ROOT}\\HKLM32" }
 }
 
-fn scan_disabled(key: str, mut out: Vec<StartupItem>) needs { win.WinReg } {
+fn scan_disabled(key: str, mut out: Vec<StartupItem>) needs { win.WinReg, win.WinKernel } {
     let hive = if key == RUN_KEY_HKCU { win.HKCU } else { win.HKLM }
     let bp = backup_path(key)
     for e in win.enum_values(win.HKCU, bp) {
@@ -305,7 +312,7 @@ fn scan_disabled(key: str, mut out: Vec<StartupItem>) needs { win.WinReg } {
     }
 }
 
-pub fn list_startup() -> Vec<StartupItem> needs { win.WinReg } {
+pub fn list_startup() -> Vec<StartupItem> needs { win.WinReg, win.WinKernel } {
     let out = Vec.new<StartupItem>()
     scan_run(win.HKCU, RUN_KEY_HKCU, mut out)
     scan_run(win.HKLM, RUN_KEY_HKLM, mut out)
@@ -317,15 +324,7 @@ pub fn list_startup() -> Vec<StartupItem> needs { win.WinReg } {
 }
 
 pub fn toggle_startup(item: StartupItem) -> bool needs { win.WinReg } {
-    if item.disabled {
-        let ok = win.reg_write_str(item.hive, item.key, item.name, item.command)
-        if ok { let _ = win.reg_delete_value(win.HKCU, backup_path(item.key), item.name) }
-        ok
-    } else {
-        let ok = win.reg_write_str(win.HKCU, backup_path(item.key), item.name, item.command)
-        if ok { let _ = win.reg_delete_value(item.hive, item.key, item.name) }
-        ok
-    }
+    set_startup(item.hive, item.key, item.name, item.command, item.disabled)
 }
 
 // ---------- health / cleaner ----------
@@ -352,6 +351,28 @@ pub fn clean_path_ps(id: u64) -> str {
         4u64 => ""
         _ => r#"$env:LOCALAPPDATA + "\Microsoft\Windows\Explorer""#
     }
+}
+
+/// Scans all cleaner targets in a single PowerShell call.
+pub fn clean_sizes_all() -> Vec<u64> needs { std.sys.Host } {
+    let out = Vec.filled<u64>(CLEAN_IDS, 0u64)
+    let script = r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8; function Sz($p,$f){ if($f){ $s=(Get-ChildItem -LiteralPath $p -Filter $f -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum } else { $s=(Get-ChildItem -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum }; if($s){[math]::Floor($s/1KB)}else{0} }; "$((Sz $env:TEMP $null))`n$((Sz ($env:SystemRoot + '\Temp') $null))`n0`n$((Sz ($env:SystemRoot + '\SoftwareDistribution\Download') $null))`n0`n$((Sz ($env:LOCALAPPDATA + '\Microsoft\Windows\Explorer') 'thumbcache_*.db'))""#
+    let (_, txt) = run_ps(script)
+    let idx = 0u64
+    for line in txt.lines() {
+        if idx >= CLEAN_IDS { break }
+        let t = line.trim()
+        if t.is_empty() { continue }
+        out[idx] = _parse_u64(t)
+        idx += 1u64
+    }
+    out
+}
+
+pub fn relaunch_admin() -> bool needs { win.WinKernel, win.WinShell } {
+    let exe = win.exe_path()
+    if exe.is_empty() { return false }
+    win.shell_open(exe, "", true)
 }
 
 /// Size of a clean target in KB (0 if unknown).
@@ -423,7 +444,16 @@ pub fn set_startup(hive: u64, key: str, name: str, cmd: str, disabled: bool) -> 
 }
 
 pub fn launch_uninstall(u: str) -> bool needs { win.WinShell } {
-    win.shell_open("cmd.exe", "/d /c start \"\" ${u}", false)
+    let t = u.trim()
+    if t.is_empty() { return false }
+    let cmd = if t.starts_with("\"") || t.starts_with("MsiExec") || t.starts_with("msiexec") || t.contains(" /") || t.contains(" -") {
+        t.clone()
+    } else if t.contains(" ") {
+        "\"${t}\""
+    } else {
+        t.clone()
+    }
+    win.shell_open("cmd.exe", "/d /c start \"\" ${cmd}", false)
 }
 
 pub fn open_url(url: str) -> bool needs { win.WinShell } {

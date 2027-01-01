@@ -62,28 +62,14 @@ pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
             let rc = win.WinReg.RegEnumKeyExW(hk, 0u32, mut nmb, mut nl, 0u64, 0u64, 0u64, 0u64)
             out_line("enumkey rc=${rc} nl=${nl} name=${win.utf16z_to_str(nmb.view_of(), nl.to_u64())}")
             let _ = win.WinReg.RegCloseKey(hk)
-            let subs = win.enum_subkeys(win.HKLM, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall")
-            let t1 = win.reg_read_str(win.HKLM, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", "ProductName") ?? "<fail1>"
-            out_line("literal_os=${t1}")
-            let t2 = win.reg_read_str(win.HKLM, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Everything", "DisplayName") ?? "<fail2>"
-            out_line("literal_app=${t2}")
-let pv = "Everything".clone()
-            let p9 = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${pv}"
-            let t9 = win.reg_read_str(win.HKLM, p9, "DisplayName") ?? "<fail9>"
-            let t10 = win.reg_read_str(win.HKLM, p9.clone(), "DisplayName") ?? "<fail10>"
-            out_line("interp_app=${t9} cloned=${t10}")
-            
-            let h4 = win.open_key(win.HKLM, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Everything", false) ?? 0u64
-            out_line("open_handle=${h4}")
+            let subs = win.enum_subkeys(win.HKLM, plat.UNINSTALL_KEY)
+            let t1 = win.reg_read_str(win.HKLM, plat.OS_KEY, "ProductName") ?? "<fail>"
+            out_line("os_product=${t1}")
             out_line("uninstall_subkeys=${subs.len()}")
-            for s3 in subs {
-                let p3 = "${plat.UNINSTALL_KEY}\\${s3}"
-                let n3 = win.reg_read_str(win.HKLM, p3, "DisplayName") ?? "<none>"
-                out_line("- [${s3}] slen=${s3.len()} plen=${p3.len()} => ${n3}")
-            }
-            let (c3, o3) = plat.run_ps(r#"Get-CimInstance Win32_Service | Select-Object -First 2 | ForEach-Object { "$($_.Name)`t$($_.DisplayName)`t$($_.State)`t$($_.StartMode)`t$($_.Description)".Replace("`r"," ").Replace("`n"," ") }"#)
+            let (c3, o3) = plat.run_ps(r#"Get-CimInstance Win32_Service | Select-Object -First 2 | ForEach-Object { "$($_.Name)`t$($_.DisplayName)`t$($_.State)`t$($_.StartMode)".Replace("`r"," ").Replace("`n"," ") }"#)
             out_line("ps_code=${c3} out_len=${o3.len()}")
-            out_line(o3.trim())        } else if mode == "clean" {
+            out_line(o3.trim())
+        } else if mode == "clean" {
             for cid in 0..plat.CLEAN_IDS {
                 let kb = plat.clean_size_kb(cid)
                 out_line("- ${plat.clean_title(cid)}: ${kb} KB")

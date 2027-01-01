@@ -18,6 +18,7 @@ enum Msg {
     AppsPage { dir: u64 }
     AppUninstall { ix: u64 }
     AppsRefresh
+    SvcSearch { text: str }
     SvcFilter { f: u64 }
     SvcPage { dir: u64 }
     SvcAct { ix: u64, act: u64 }
@@ -32,11 +33,14 @@ enum Msg {
     SfcRun
     DismRun
     FlushDns
+    RelaunchAdmin
     OpenSettings { page: u64 }
     OpenTaskMgr
+    TweakSearch { text: str }
     TweakCat { c: u64 }
     TweakToggle { ix: u64, on: bool }
     TweakRefresh
+    ApplyPreset { name: str }
     GameSel { g: u64 }
     TttPlay { cell: u64 }
     TttReset
@@ -74,6 +78,7 @@ struct State {
     svc_ix: Vec<u64> = []
     svc_filter: u64 = 0u64
     svc_page: u64 = 0u64
+    svc_query: str = ""
     plans: Vec<plat.PowerPlan> = []
     startup: Vec<plat.StartupItem> = []
     st_page: u64 = 0u64
@@ -81,6 +86,11 @@ struct State {
     on_flags: Vec<u8> = []
     cats: Vec<str> = []
     cat: u64 = 0u64
+    tweak_query: str = ""
+    apps_loaded: bool = false
+    svcs_loaded: bool = false
+    boost_loaded: bool = false
+    tweaks_loaded: bool = false
     status: str = "Ready"
     clean_kb: Vec<u64> = []
     clean_done: bool = false
@@ -353,51 +363,57 @@ fn rebuild_svcs(mut s: State) {
     for i in 0..s.services.len() {
         let st = s.services[i].state
         let keep = if s.svc_filter == 0u64 { true } else if s.svc_filter == 1u64 { st == "Running" } else { st != "Running" }
-        if keep { out.push(i) }
+        let matched = contains_ci(s.services[i].name, s.svc_query) || contains_ci(s.services[i].display, s.svc_query)
+        if keep && matched { out.push(i) }
     }
     s.svc_ix = out
     s.svc_page = 0u64
 }
 
-fn refresh_tweaks(mut s: State) needs { win.WinReg } {
+fn refresh_tweaks(mut s: State) needs { win.WinReg, win.WinKernel } {
     let out = Vec.new<u8>()
     for i in 0..s.defs.len() {
-        let hive = s.defs[i].hive
-        let path = s.defs[i].path.clone()
-        let val = s.defs[i].value.clone()
-        let flag: u8 = if s.defs[i].kind == 1u8 {
-            let cur = win.reg_read_str(hive, path, val) ?? ""
-            if cur.trim() == s.defs[i].on_txt.trim() { 1u8 } else { 0u8 }
-        } else {
-            let cur = win.reg_read_dword(hive, path, val) ?? 999999999u64
-            if cur == s.defs[i].on_dw { 1u8 } else { 0u8 }
-        }
+        let flag: u8 = if tweaks.read_is_on(s.defs[i]) { 1u8 } else { 0u8 }
         out.push(flag)
     }
     s.on_flags = out
+    s.tweaks_loaded = true
 }
 
-fn apply_tweak(mut s: State, ix: u64, on: bool) needs { win.WinReg } {
+fn apply_tweak(mut s: State, ix: u64, on: bool) needs { win.WinReg, win.WinKernel } {
     if ix >= s.defs.len() { return }
-    let hive = s.defs[ix].hive
-    let path = s.defs[ix].path.clone()
-    let val = s.defs[ix].value.clone()
-    let ok = if s.defs[ix].kind == 1u8 {
-        let target = if on { s.defs[ix].on_txt.clone() } else { s.defs[ix].off_txt.clone() }
-        win.reg_write_str(hive, path.clone(), val.clone(), target)
-    } else {
-        let target = if on { s.defs[ix].on_dw } else { s.defs[ix].off_dw }
-        win.reg_write_dword(hive, path.clone(), val.clone(), target)
-    }
-    let flag: u8 = if s.defs[ix].kind == 1u8 {
-        let cur = win.reg_read_str(hive, path, val) ?? ""
-        if cur.trim() == s.defs[ix].on_txt.trim() { 1u8 } else { 0u8 }
-    } else {
-        let cur = win.reg_read_dword(hive, path, val) ?? 999999999u64
-        if cur == s.defs[ix].on_dw { 1u8 } else { 0u8 }
-    }
+    let ok = tweaks.write_on(s.defs[ix], on)
+    let flag: u8 = if tweaks.read_is_on(s.defs[ix]) { 1u8 } else { 0u8 }
     s.on_flags[ix] = flag
     s.status = if ok { "Tweak written" } else { "Write failed - run as administrator for HKLM tweaks" }
+}
+
+pub fn ensure_page_loaded(mut s: State, page: u64) needs { win.WinReg, win.WinKernel, std.sys.Host } {
+    if page == 1u64 && !s.apps_loaded {
+        s.apps = plat.list_apps()
+        rebuild_apps(mut s)
+        s.apps_loaded = true
+    } else if page == 2u64 && !s.svcs_loaded {
+        s.services = plat.list_services()
+        rebuild_svcs(mut s)
+        s.svcs_loaded = true
+    } else if page == 3u64 && !s.boost_loaded {
+        s.plans = plat.list_power_plans()
+        s.startup = plat.list_startup()
+        s.boost_loaded = true
+    } else if (page == 5u64 || page == 9u64) && !s.tweaks_loaded {
+        refresh_tweaks(mut s)
+    }
+}
+
+fn resolve_profile_index(defs: [tweaks.TweakDef], raw_key: str) -> Option<u64> {
+    let k = raw_key.trim()
+    if k.is_empty() { return .None }
+    for i in 0..defs.len() {
+        if tweaks.key(defs[i]) == k { return .Some(i) }
+    }
+    let idx = std.num.parse_u64(k) ?? 999999u64
+    if idx < defs.len() { .Some(idx) } else { .None }
 }
 
 fn init_items(mut s: State) {
@@ -427,15 +443,9 @@ pub fn initial_state() -> State needs { win.WinReg, win.WinKernel, win.WinShell,
     let s = State { theme: make_theme(true, 0u64) }
     s.scale = win.dpi_scale()
     s.defs = tweaks.catalog()
-    refresh_tweaks(mut s)
+    s.on_flags = Vec.filled<u8>(s.defs.len(), 0u8)
     s.cats = tweaks.categories(s.defs)
     s.info = plat.collect_info()
-    s.apps = plat.list_apps()
-    rebuild_apps(mut s)
-    s.plans = plat.list_power_plans()
-    s.startup = plat.list_startup()
-    s.services = plat.list_services()
-    rebuild_svcs(mut s)
     let ct = win.cpu_times()
     s.cpu_i = ct.0
     s.cpu_k = ct.1
@@ -454,17 +464,14 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { win.W
     match msg {
         .Nav { page } => {
             s.page = page
-            if page == 0u64 && !s.tick_on {
-                s.tick_on = true
-                cmds.after(std.time.seconds(1), .Tick)
-            }
+            ensure_page_loaded(mut s, page)
         }
         .Tick => {
-            if s.tick_on && s.page == 0u64 {
+            if s.page == 0u64 {
                 let pi = s.cpu_i
                 let pk = s.cpu_k
                 let pu = s.cpu_u
-                s.info = plat.collect_info()
+                plat.refresh_live_info(mut s.info)
                 let ct = win.cpu_times()
                 if s.cpu_init {
                     s.info.cpu_pct = plat.cpu_percent(pi, pk, pu, ct.0, ct.1, ct.2)
@@ -472,18 +479,11 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { win.W
                 s.cpu_i = ct.0
                 s.cpu_k = ct.1
                 s.cpu_u = ct.2
-                cmds.after(std.time.seconds(1), .Tick)
-            } else {
-                s.tick_on = false
             }
         }
         .RefreshHome => {
             s.info = plat.collect_info()
             s.status = "System info refreshed".clone()
-            if !s.tick_on {
-                s.tick_on = true
-                cmds.after(std.time.seconds(1), .Tick)
-            }
         }
         .AppsSearch { text } => {
             s.app_query = text
@@ -513,6 +513,10 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { win.W
                 let _ = plat.launch_uninstall(u)
                 s.status = "Uninstaller launched: ${nm}".clone()
             }
+        }
+        .SvcSearch { text } => {
+            s.svc_query = text
+            rebuild_svcs(mut s)
         }
         .SvcFilter { f } => {
             s.svc_filter = f
@@ -596,11 +600,7 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { win.W
             s.status = "Boost data refreshed".clone()
         }
         .CleanAnalyze => {
-            let kb = Vec.new<u64>()
-            for cid in 0..plat.CLEAN_IDS {
-                kb.push(plat.clean_size_kb(cid))
-            }
-            s.clean_kb = kb
+            s.clean_kb = plat.clean_sizes_all()
             s.clean_done = true
             s.status = "Cleaner scan complete".clone()
         }
@@ -623,6 +623,10 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { win.W
             let ok = plat.flush_dns()
             s.status = if ok { "DNS cache flushed".clone() } else { "DNS flush failed".clone() }
         }
+        .RelaunchAdmin => {
+            let ok = plat.relaunch_admin()
+            s.status = if ok { "Elevated instance launched".clone() } else { "Elevation cancelled".clone() }
+        }
         .OpenSettings { page } => {
             let uri = match page {
                 0u64 => "ms-settings:display"
@@ -637,6 +641,9 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { win.W
         .OpenTaskMgr => {
             let _ = win.shell_open("taskmgr.exe", "", false)
         }
+        .TweakSearch { text } => {
+            s.tweak_query = text
+        }
         .TweakCat { c } => {
             s.cat = c
         }
@@ -646,6 +653,24 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { win.W
         .TweakRefresh => {
             refresh_tweaks(mut s)
             s.status = "Tweak state re-read from registry".clone()
+        }
+        .ApplyPreset { name } => {
+            let count = 0u64
+            let failed = 0u64
+            for i in 0..s.defs.len() {
+                if tweaks.preset_mask(name, s.defs[i]) is .Some(target) {
+                    let ok = tweaks.write_on(s.defs[i], target)
+                    let flag: u8 = if tweaks.read_is_on(s.defs[i]) { 1u8 } else { 0u8 }
+                    s.on_flags[i] = flag
+                    if ok { count += 1u64 } else { failed += 1u64 }
+                }
+            }
+            s.tweaks_loaded = true
+            if failed > 0u64 {
+                s.files_note = "Preset '${name}': ${count} applied, ${failed} failed (admin needed for HKLM)".clone()
+            } else {
+                s.files_note = "Profile imported: preset '${name}' (${count} tweaks applied)".clone()
+            }
         }
         .GameSel { g } => {
             s.game = g
@@ -745,13 +770,14 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { win.W
             let _ = plat.open_url(url)
         }
         .ExportProfile => {
+            if !s.tweaks_loaded { refresh_tweaks(mut s) }
             let fp = profile_path()
             let sb = ""
-            for i in 0..s.on_flags.len() {
-                sb.push("${i}\t${s.on_flags[i]}\n")
+            for i in 0..s.defs.len() {
+                sb.push("${tweaks.key(s.defs[i])}\t${s.on_flags[i]}\n")
             }
             let ok = write_file(fp, sb)
-            s.files_note = if ok { "Profile exported (${s.on_flags.len()} tweaks)".clone() } else { "Export failed".clone() }
+            s.files_note = if ok { "Profile exported (${s.defs.len()} tweaks)".clone() } else { "Export failed".clone() }
         }
         .ImportProfile => {
             let fp = profile_path()
@@ -765,14 +791,14 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { win.W
                     if t.is_empty() { continue }
                     let parts = t.split("\t")
                     if parts.len() >= 2 {
-                        let idx = std.num.parse_u64(parts[0].trim()) ?? 999999u64
                         let on = parts[1].trim() == "1"
-                        if idx < s.defs.len() {
+                        if resolve_profile_index(s.defs.view_of(), parts[0]) is .Some(idx) {
                             apply_tweak(mut s, idx, on)
                             count += 1u64
                         }
                     }
                 }
+                s.tweaks_loaded = true
                 s.files_note = "Profile imported: ${count} tweaks applied".clone()
             }
         }
@@ -910,7 +936,10 @@ fn page_home(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
     }
     page_head(mut v, t, "Home", "Live overview of this PC - refreshes every second", "Refresh", .RefreshCw, .RefreshHome)
     if !i.admin {
-        poraui.alert(mut v, "admin_alert", t, poraui.Alert { title: "Running as a standard user", description: "Some tweaks, service control and cleanup need administrator rights.", color: .Warning }, .None)
+        v.row("admin_bar", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+            poraui.alert(mut v, "admin_alert", t, poraui.Alert { title: "Running as a standard user", description: "Some tweaks, service control and cleanup need administrator rights.", color: .Warning }, .None)
+            poraui.button(mut v, "elev", "Relaunch as Admin", t, poraui.Button { variant: .Secondary, size: .Sm, icon: .Some(.Shield) }, .RelaunchAdmin)
+        }
     }
     v.col("summary", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
         poraui.card(mut v, "health_card", t, poraui.Card { gap: 10.0 }) { mut v =>
@@ -1032,6 +1061,7 @@ fn page_services(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
     let end = if end0 < total { end0 } else { total }
     let shown_pages = if pages == 0u64 { 1u64 } else { pages }
     page_head(mut v, t, "Services", "${total} services - start, stop and set startup mode", "Refresh", .RefreshCw, .SvcRefresh)
+    poraui.search_field(mut v, "svc_search", "Search services", s.svc_query.clone(), t, poraui.Input { width: .Fixed(340.0), icon: .Some(.Search), clearable: true }) { move q => .SvcSearch { text: move q } }
     poraui.tabs(mut v, "svc_tabs", s.svc_items.view_of(), s.svc_filter, t, poraui.Tabs { size: .Sm, secondary: true }, |nav: poraui.Navigation| -> Msg { .SvcFilter { f: nav.index } })
     poraui.card(mut v, "svc_list", t, poraui.Card { gap: 10.0, padding: 14.0 }) { mut v =>
         if total == 0u64 {
@@ -1137,7 +1167,10 @@ fn page_health(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
     let dfree = if i.disk_total_kb > 0u64 { i.disk_free_kb * 100u64 / i.disk_total_kb } else { 100u64 }
     page_head(mut v, t, "Health", "Cleanup and repair tools", "Scan cleaner", .Search, .CleanAnalyze)
     if !i.admin {
-        poraui.alert(mut v, "h_admin", t, poraui.Alert { title: "Some actions need administrator rights", description: "SFC, DISM and protected cleanup targets will prompt for elevation or report errors.", color: .Warning }, .None)
+        v.row("h_admin_bar", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+            poraui.alert(mut v, "h_admin", t, poraui.Alert { title: "Some actions need administrator rights", description: "SFC, DISM and protected cleanup targets will prompt for elevation or report errors.", color: .Warning }, .None)
+            poraui.button(mut v, "h_elev", "Relaunch as Admin", t, poraui.Button { variant: .Secondary, size: .Sm, icon: .Some(.Shield) }, .RelaunchAdmin)
+        }
     }
     poraui.card(mut v, "score_card", t, poraui.Card { gap: 12.0 }) { mut v =>
         v.row("srow", ui.Box { w: .Fill, gap: 18.0, align: .Center }) { mut v =>
@@ -1182,9 +1215,11 @@ fn page_health(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
 
 fn page_tweaks(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
     let cur_cat = if s.cats.len() > 0u64 && s.cat < s.cats.len() { s.cats[s.cat].clone() } else { "".clone() }
+    let searching = !s.tweak_query.trim().is_empty()
     let n = s.defs.len()
     page_head(mut v, t, "Tweaks", "${n} registry tweaks in ${s.cats.len()} categories", "Re-read", .RefreshCw, .TweakRefresh)
-    if s.cats.len() > 0u64 {
+    poraui.search_field(mut v, "tweak_search", "Search all tweaks", s.tweak_query.clone(), t, poraui.Input { width: .Fixed(340.0), icon: .Some(.Search), clearable: true }) { move q => .TweakSearch { text: move q } }
+    if !searching && s.cats.len() > 0u64 {
         let rows = (s.cats.len() + 3u64) / 4u64
         for r in 0..rows {
             v.row("catrow_${r}", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
@@ -1197,8 +1232,15 @@ fn page_tweaks(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
         }
     }
     poraui.card(mut v, "tweak_list", t, poraui.Card { gap: 10.0, padding: 14.0 }) { mut v =>
+        let shown = 0u64
         for i in 0..s.defs.len() {
-            if s.defs[i].cat == cur_cat {
+            let show = if searching {
+                contains_ci(s.defs[i].title, s.tweak_query) || contains_ci(s.defs[i].desc, s.tweak_query) || contains_ci(s.defs[i].cat, s.tweak_query)
+            } else {
+                s.defs[i].cat == cur_cat
+            }
+            if show {
+                shown += 1u64
                 let flag = s.on_flags.len() > i && s.on_flags[i] != 0u8
                 v.row("tr_${i}", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
                     v.col("info", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
@@ -1214,6 +1256,9 @@ fn page_tweaks(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
                 }
                 poraui.separator(mut v, "tsep_${i}", .Horizontal, t)
             }
+        }
+        if shown == 0u64 {
+            poraui.text(mut v, "t_empty", "No tweaks match your search.", t, poraui.Text { muted: true })
         }
     }
 }
@@ -1383,12 +1428,23 @@ fn page_profiles(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
         }
         poraui.text(mut v, "ppath", "File: ${s.profile_file}", t, poraui.Text { muted: true, size: 11.5, width: .Fill })
     }
+    poraui.card(mut v, "preset_card", t, poraui.Card { gap: 10.0 }) { mut v =>
+        poraui.card_header(mut v) { mut v =>
+            poraui.card_title(mut v, "Built-in presets", t)
+            poraui.card_description(mut v, "Quickly apply curated tweak bundles (HKLM entries require administrator rights).", t)
+        }
+        v.row("prow", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            poraui.button(mut v, "p_priv", "Privacy", t, poraui.Button { variant: .Secondary, icon: .Some(.Shield) }, .ApplyPreset { name: "privacy".clone() })
+            poraui.button(mut v, "p_game", "Gaming", t, poraui.Button { variant: .Secondary, icon: .Some(.Gamepad2) }, .ApplyPreset { name: "gaming".clone() })
+            poraui.button(mut v, "p_min", "Minimal", t, poraui.Button { variant: .Outline, icon: .Some(.Sparkles) }, .ApplyPreset { name: "minimal".clone() })
+        }
+    }
     poraui.card(mut v, "how_card", t, poraui.Card { gap: 8.0 }) { mut v =>
         poraui.card_title(mut v, "How it works", t)
-        info_row(mut v, t, "s1", .SlidersHorizontal, "Step 1", "Apply tweaks on the Tweaks page.")
+        info_row(mut v, t, "s1", .SlidersHorizontal, "Step 1", "Apply tweaks on the Tweaks page or pick a built-in preset above.")
         info_row(mut v, t, "s2", .Download, "Step 2", "Export to save them as your baseline profile.")
         info_row(mut v, t, "s3", .Upload, "Step 3", "After a reinstall or on another PC, import the file to re-apply them.")
-        poraui.text(mut v, "pnote", "The profile stores tweak indices and on/off flags; it is intended for the same or a newer CrimsonToys version.", t, poraui.Text { muted: true, size: 12.0, width: .Fill })
+        poraui.text(mut v, "pnote", "Profiles are keyed by registry hive, path, and value name (with backward compatibility for older index-based TSV files).", t, poraui.Text { muted: true, size: 12.0, width: .Fill })
     }
 }
 
@@ -1425,7 +1481,7 @@ fn page_settings(s: State, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
             poraui.avatar(mut v, "logo", "CrimsonToys", t, poraui.Avatar { color: .Accent, size: 44.0 })
             v.col("at", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                 poraui.heading(mut v, "name", "CrimsonToys", t, .H3)
-                poraui.text(mut v, "ver", "Version 0.0.1 - written in Blood, styled with PoraUI on the first-party ui toolkit (Win32 + Direct3D12 + DirectWrite).", t, poraui.Text { muted: true, size: 12.5, width: .Fill })
+                poraui.text(mut v, "ver", "Version 0.0.2 - written in Blood, styled with PoraUI on the first-party ui toolkit (Win32 + Direct3D12 + DirectWrite).", t, poraui.Text { muted: true, size: 12.5, width: .Fill })
             }
         }
         v.row("about_chips", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>

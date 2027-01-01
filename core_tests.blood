@@ -1,0 +1,96 @@
+/// Unit tests for CrimsonToys pure logic (no Windows mutations).
+namespace crimsontoys
+
+test "compute_health healthy baseline" {
+    let info = plat.SysInfo {
+        ram_load: 40u64,
+        disk_total_kb: 1000u64,
+        disk_free_kb: 600u64,
+        uptime_secs: 3600u64,
+        pending_reboot: false,
+    }
+    assert plat.compute_health(info) == 100u64
+}
+
+test "compute_health penalizes high ram, low disk, reboot, and uptime" {
+    let info = plat.SysInfo {
+        ram_load: 95u64,
+        disk_total_kb: 1000u64,
+        disk_free_kb: 40u64,
+        uptime_secs: 15u64 * 86400u64,
+        pending_reboot: true,
+    }
+    assert plat.compute_health(info) == 45u64
+}
+
+test "cpu_percent normal and non-monotonic safe" {
+    assert plat.cpu_percent(100u64, 200u64, 100u64, 150u64, 250u64, 150u64) == 50u32
+    assert plat.cpu_percent(500u64, 500u64, 500u64, 100u64, 100u64, 100u64) == 0u32
+    assert plat.cpu_percent(0u64, 100u64, 100u64, 0u64, 100u64, 100u64) == 0u32
+}
+
+test "size_text formatting" {
+    assert plat.size_text(512u64) == "512 KB"
+    assert plat.size_text(2048u64) == "2 MB"
+    assert plat.size_text(1048576u64) == "1.0 GB"
+}
+
+test "contains_ci case insensitive matching" {
+    assert contains_ci("Google Chrome", "chrome")
+    assert contains_ci("Windows Defender", "  DEF  ")
+    assert contains_ci("Anything", "")
+    assert !contains_ci("Short", "much longer needle")
+    assert !contains_ci("Notepad", "calc")
+}
+
+test "app_group buckets" {
+    assert app_group("7-Zip") == 7u64
+    assert app_group("alpha") == 1u64
+    assert app_group("Everything") == 2u64
+    assert app_group("VLC") == 6u64
+    assert app_group("") == 7u64
+}
+
+test "ttt_win detects rows, cols, diagonals" {
+    assert ttt_win(0x7u64)
+    assert ttt_win(0x49u64)
+    assert ttt_win(0x111u64)
+    assert ttt_win(0x54u64)
+    assert !ttt_win(0x3u64)
+}
+
+test "tweaks key and profile index resolution" {
+    let defs = tweaks.catalog()
+    assert defs.len() > 0u64
+    let k0 = tweaks.key(defs[0])
+    assert k0.starts_with("HKCU|") || k0.starts_with("HKLM|")
+    assert resolve_profile_index(defs.view_of(), k0) == .Some(0u64)
+    assert resolve_profile_index(defs.view_of(), "0") == .Some(0u64)
+    assert resolve_profile_index(defs.view_of(), "99999") == .None
+    assert resolve_profile_index(defs.view_of(), "") == .None
+}
+
+test "tweaks catalog has unique stable keys" {
+    let defs = tweaks.catalog()
+    let seen = Set.new<str>()
+    for d in defs {
+        let k = tweaks.key(d)
+        assert !seen.contains(k)
+        let _ = seen.insert(move k)
+    }
+}
+
+test "tweaks presets match expected entries" {
+    let defs = tweaks.catalog()
+    let priv_n = 0u64
+    let game_n = 0u64
+    let min_n = 0u64
+    for d in defs {
+        if tweaks.preset_mask("privacy", d) is .Some(_) { priv_n += 1u64 }
+        if tweaks.preset_mask("gaming", d) is .Some(_) { game_n += 1u64 }
+        if tweaks.preset_mask("minimal", d) is .Some(_) { min_n += 1u64 }
+    }
+    assert priv_n > 0u64
+    assert game_n > 0u64
+    assert min_n > 0u64
+}

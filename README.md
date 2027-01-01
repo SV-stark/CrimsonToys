@@ -36,6 +36,7 @@ No telemetry, no hidden mutations. Uninstall launches vendor uninstallers only, 
 
 <p align="center">
   <a href="#quick-start">Quick Start</a> ·
+  <a href="#comparison">vs Wintoys</a> ·
   <a href="#pages">Pages</a> ·
   <a href="#headless-cli">CLI</a> ·
   <a href="#safety-and-privacy">Safety</a> ·
@@ -86,6 +87,33 @@ Without elevation:
 - `HKLM` tweaks report `Write failed - run as administrator for HKLM tweaks`.
 - Service/`sc` actions report the error returned by `sc.exe`.
 - SFC/DISM invoke `runas` and prompt via UAC (cancelling is reported in the status line).
+
+---
+
+## Comparison
+
+Honest feature-by-feature comparison between **CrimsonToys (`v0.0.1`)** and **Wintoys**:
+
+| Category | **CrimsonToys (`v0.0.1`)** | **Wintoys** |
+| :--- | :--- | :--- |
+| **Language & Runtime** | Pure [Blood](https://github.com/anomalyco/blood) (`0.0.30`), native machine code, zero runtime dependencies | C# / .NET + Windows App SDK |
+| **UI Stack** | PoraUI (`v0.4.0`) on Blood `ui` (Win32 + Direct3D 12 + DirectWrite) | WinUI 3 (Fluent Design, Mica / Acrylic) |
+| **Distribution** | Standalone `2.17 MB` portable `.exe` (+ `0.75 MB` CLI) | Microsoft Store (requires Windows App SDK / .NET runtime) |
+| **License & Source** | Open source (**MIT**) — full source included | Closed source, freemium (free core + paid in-app upgrades) |
+| **Telemetry / Accounts** | None — 100% local | Microsoft Store ecosystem |
+| **Headless CLI** | Yes (`cli.exe`: `info`, `apps`, `svc`, `power`, `startup`, `tweaks`, `clean`, `debug`) | GUI-only |
+| **Home / Dashboard** | OS/build, CPU/threads, GPU, RAM, disk, uptime, battery/AC, pending reboot, Health Score (`0–100`), quick actions | Real-time telemetry, system specs (incl. TPM / Secure Boot), quick info |
+| **Apps / Uninstaller** | Lists Win32 `HKLM`/`WOW6432`/`HKCU` apps, alphabetical filter, pagination, vendor `UninstallString` only | Win32 + Microsoft Store / pre-installed system apps, repair/move/uninstall |
+| **Services Manager** | CIM listing, `All`/`Running`/`Stopped` filter, Start/Stop/Restart/Auto/Manual/Disabled (`sc.exe`) | Service listing with descriptions and safe disable guidance |
+| **Power & Startup** | Power plan switching + Ultimate Performance unlock; reversible `Run` backup in `HKCU\Software\CrimsonToys\DisabledRun` | Power plans, HAGS/game boosts, startup manager with impact analysis |
+| **Health & Repair** | 6-target disk cleaner, Health Score breakdown, `sfc /scannow`, `DISM /RestoreHealth`, DNS flush | Storage/junk cleaner, SFC/DISM, restore points, diagnostics, advanced repair tools |
+| **Tweaks Catalog** | **59** curated registry tweaks across 8 categories with live read-back | Broader catalog with Microsoft Docs links, context menu & AI/Copilot controls |
+| **Profiles (Export/Import)** | TSV export/import (`Documents\CrimsonToys-profile.tsv`) + live re-read | Custom tweak profiles + preset configurations |
+| **Themes & Personalization** | Light/dark toggle + 8 PoraUI accent families | Native Windows 11 light/dark + Mica/Acrylic |
+| **Elevation Model** | Runs unelevated by default; UAC/elevation required for `HKLM`, services, SFC/DISM | Integrated elevation prompts for admin operations |
+| **Built-in Extras** | 3 mini-games (Tic-Tac-Toe, Guess the Number, Reaction Test), scratch Editor, global Media keys & links | Focused strictly on system utilities |
+
+> **Bottom line:** **Wintoys** is more mature today for Windows Store app removal, deeper repair tools, and a larger tweak catalog. **CrimsonToys** is a tiny, open-source, zero-dependency pure-Blood portable binary with a companion headless CLI, transparent source code, and zero telemetry.
 
 ---
 

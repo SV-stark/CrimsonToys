@@ -6,6 +6,7 @@
   <title>CrimsonToys — Native Windows Control Center in Blood</title>
   <meta name="description" content="A super lightweight, open-source native Windows 10/11 control center written in Blood with zero runtime dependencies and zero telemetry.">
   <meta name="theme-color" content="#c41224">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c41224'/%3E%3Cpath d='M16 7l3 6.5L26 15l-5 5 1.2 7L16 23.6 9.8 27 11 20l-5-5 7-1.5z' fill='%23fff'/%3E%3C/svg%3E">
   <style>
     :root {
       --bg: #0c0c0e;
@@ -16,23 +17,39 @@
       --muted: #9a9aa6;
       --accent: #e11d32;
       --accent-soft: #c41224;
-      --accent-bg: rgba(196, 18, 36, 0.14);
+      --accent-bg: color-mix(in srgb, var(--accent-soft) 14%, transparent);
+      --ok: #22c55e;
+      --warn: #f59e0b;
       --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
       --sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
     }
     @media (prefers-color-scheme: light) {
-      :root {
+      :root:not([data-theme="dark"]) {
         --bg: #fafafa;
         --surface: #ffffff;
         --surface-2: #f2f2f5;
         --border: #e2e2e8;
         --text: #141418;
         --muted: #5a5a66;
-        --accent: #b80f20;
-        --accent-soft: #c41224;
-        --accent-bg: rgba(196, 18, 36, 0.08);
       }
     }
+    :root[data-theme="light"] {
+      --bg: #fafafa;
+      --surface: #ffffff;
+      --surface-2: #f2f2f5;
+      --border: #e2e2e8;
+      --text: #141418;
+      --muted: #5a5a66;
+    }
+    :root[data-theme="dark"] {
+      --bg: #0c0c0e;
+      --surface: #141418;
+      --surface-2: #1b1b21;
+      --border: #26262f;
+      --text: #ededf0;
+      --muted: #9a9aa6;
+    }
+
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
     body {
@@ -44,30 +61,47 @@
     }
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
-    code, pre { font-family: var(--mono); font-size: 0.9em; }
+    code, pre { font-family: var(--mono); font-size: 0.88em; }
     code {
       background: var(--surface-2);
       border: 1px solid var(--border);
-      padding: 0.1em 0.38em;
+      padding: 0.1em 0.36em;
       border-radius: 5px;
+      word-break: break-word;
     }
+    .code-box { position: relative; margin-top: 0.7rem; }
     pre {
-      margin: 0.75rem 0 0;
-      padding: 0.9rem 1rem;
+      margin: 0;
+      padding: 0.9rem 3.8rem 0.9rem 1rem;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 10px;
       overflow-x: auto;
       line-height: 1.5;
     }
-    pre code { background: none; border: 0; padding: 0; }
-    .wrap { max-width: 940px; margin: 0 auto; padding: 0 1.25rem; }
+    pre code { background: none; border: 0; padding: 0; word-break: normal; }
+    .copy-btn {
+      position: absolute;
+      top: 0.5rem;
+      right: 0.5rem;
+      font: 600 0.75rem/1 var(--sans);
+      padding: 0.34rem 0.6rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .copy-btn:hover { color: var(--text); border-color: var(--accent-soft); }
+    .copy-btn.copied { color: var(--ok); border-color: var(--ok); }
+
+    .wrap { max-width: 980px; margin: 0 auto; padding: 0 1.25rem; }
 
     /* Nav */
     header {
       position: sticky;
       top: 0;
-      z-index: 10;
+      z-index: 20;
       background: color-mix(in srgb, var(--bg) 88%, transparent);
       backdrop-filter: blur(8px);
       border-bottom: 1px solid var(--border);
@@ -76,7 +110,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 1rem;
+      gap: 0.75rem;
       height: 54px;
     }
     .brand {
@@ -86,46 +120,58 @@
       font-weight: 700;
       color: var(--text);
       letter-spacing: -0.02em;
+      white-space: nowrap;
     }
     .brand:hover { text-decoration: none; }
     .dot {
-      width: 10px;
-      height: 10px;
+      width: 11px;
+      height: 11px;
       border-radius: 3px;
       background: var(--accent-soft);
       display: inline-block;
     }
     .nav-links {
       display: flex;
-      gap: 1.1rem;
-      font-size: 0.9rem;
-      color: var(--muted);
+      align-items: center;
+      gap: 0.95rem;
+      font-size: 0.88rem;
     }
-    .nav-links a { color: var(--muted); }
+    .nav-links a { color: var(--muted); white-space: nowrap; }
     .nav-links a:hover { color: var(--text); text-decoration: none; }
+    .icon-btn {
+      font: 600 0.78rem/1 var(--sans);
+      padding: 0.36rem 0.62rem;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .icon-btn:hover { border-color: var(--accent-soft); }
 
     /* Hero */
-    .hero { padding: 4rem 0 2.5rem; text-align: center; }
+    .hero { padding: 3.6rem 0 2.3rem; text-align: center; }
     .badge {
       display: inline-block;
-      padding: 0.22rem 0.65rem;
+      padding: 0.22rem 0.7rem;
       font-size: 0.78rem;
       font-weight: 600;
       color: var(--accent);
       background: var(--accent-bg);
       border: 1px solid color-mix(in srgb, var(--accent-soft) 35%, transparent);
       border-radius: 999px;
-      margin-bottom: 1rem;
+      margin-bottom: 0.95rem;
     }
     h1 {
       margin: 0;
-      font-size: clamp(2.1rem, 5vw, 3.25rem);
-      line-height: 1.1;
+      font-size: clamp(2.2rem, 5.2vw, 3.4rem);
+      line-height: 1.08;
       letter-spacing: -0.035em;
     }
     .subtitle {
-      max-width: 600px;
-      margin: 1rem auto 1.6rem;
+      max-width: 620px;
+      margin: 0.95rem auto 1.5rem;
       color: var(--muted);
       font-size: 1.06rem;
     }
@@ -133,17 +179,20 @@
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
-      gap: 0.7rem;
+      gap: 0.65rem;
     }
     .btn {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
       padding: 0.6rem 1.15rem;
       border-radius: 8px;
       font-weight: 600;
-      font-size: 0.94rem;
+      font-size: 0.92rem;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text);
+      cursor: pointer;
     }
     .btn:hover { text-decoration: none; border-color: var(--accent-soft); }
     .btn.primary {
@@ -152,40 +201,72 @@
       color: #fff;
     }
     .btn.primary:hover { background: var(--accent); }
+    .btn.sm { padding: 0.4rem 0.78rem; font-size: 0.82rem; }
 
-    /* Stats */
     .stats {
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
-      gap: 0.5rem 1.4rem;
-      margin-top: 2rem;
+      gap: 0.45rem 1.35rem;
+      margin-top: 1.8rem;
       color: var(--muted);
       font-size: 0.88rem;
     }
     .stats strong { color: var(--text); font-weight: 650; }
 
+    .accent-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      margin-top: 1.15rem;
+      padding: 0.35rem 0.65rem;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+    .swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      padding: 0;
+    }
+    .swatch[aria-pressed="true"] { border-color: var(--text); transform: scale(1.12); }
+
     /* Sections */
     section { padding: 2.2rem 0; border-top: 1px solid var(--border); }
     h2 {
-      margin: 0 0 1rem;
-      font-size: 1.35rem;
+      margin: 0 0 0.85rem;
+      font-size: 1.38rem;
       letter-spacing: -0.02em;
     }
-    h3 { margin: 0 0 0.35rem; font-size: 1rem; }
-    p { margin: 0 0 0.8rem; }
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem 1rem;
+      margin-bottom: 0.9rem;
+    }
+    .section-head h2 { margin: 0; }
+    h3 { margin: 0 0 0.32rem; font-size: 0.98rem; }
+    p { margin: 0 0 0.75rem; }
     .muted { color: var(--muted); }
+    .small { font-size: 0.84rem; }
 
-    /* Grids */
+    /* Grids & Cards */
     .grid-3 {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 0.9rem;
+      gap: 0.85rem;
     }
     .grid-2 {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 0.9rem;
+      gap: 0.85rem;
     }
     .card {
       background: var(--surface);
@@ -194,11 +275,114 @@
       padding: 1rem 1.05rem;
     }
     .card p:last-child { margin-bottom: 0; }
-    .card .num {
+    .num {
       font-family: var(--mono);
-      font-size: 0.78rem;
+      font-size: 0.74rem;
       color: var(--accent);
-      font-weight: 600;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+    }
+
+    /* Builder */
+    .builder-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.65rem 1rem;
+      margin-top: 0.4rem;
+    }
+    .field {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+    select, input[type="search"] {
+      font: inherit;
+      font-size: 0.88rem;
+      color: var(--text);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 0.38rem 0.6rem;
+    }
+    select:focus, input[type="search"]:focus {
+      outline: 2px solid color-mix(in srgb, var(--accent-soft) 55%, transparent);
+      border-color: var(--accent-soft);
+    }
+
+    /* Tweak Explorer */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+      align-items: center;
+      margin-bottom: 0.75rem;
+    }
+    .toolbar input[type="search"] { flex: 1 1 220px; min-width: 180px; }
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-bottom: 0.8rem;
+    }
+    .pill {
+      font: 600 0.78rem/1 var(--sans);
+      padding: 0.36rem 0.66rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .pill:hover { color: var(--text); border-color: var(--accent-soft); }
+    .pill.active {
+      background: var(--accent-bg);
+      color: var(--accent);
+      border-color: color-mix(in srgb, var(--accent-soft) 55%, transparent);
+    }
+    .tweak-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.65rem;
+    }
+    .tweak-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 0.75rem 0.9rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+    }
+    .tweak-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .tweak-title { font-weight: 650; font-size: 0.92rem; line-height: 1.3; }
+    .tweak-desc { font-size: 0.83rem; color: var(--muted); line-height: 1.45; }
+    .tags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.15rem; }
+    .tag {
+      font-family: var(--mono);
+      font-size: 0.69rem;
+      padding: 0.12rem 0.4rem;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+    .tag.admin { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+    .tag.preset { color: var(--accent); border-color: color-mix(in srgb, var(--accent-soft) 45%, transparent); background: var(--accent-bg); }
+    .empty {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 1.6rem;
+      color: var(--muted);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
     }
 
     /* Tables */
@@ -211,11 +395,11 @@
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.91rem;
-      min-width: 540px;
+      font-size: 0.9rem;
+      min-width: 560px;
     }
     th, td {
-      padding: 0.62rem 0.85rem;
+      padding: 0.6rem 0.85rem;
       text-align: left;
       border-bottom: 1px solid var(--border);
       vertical-align: top;
@@ -224,30 +408,77 @@
     th {
       background: var(--surface-2);
       font-weight: 650;
-      font-size: 0.83rem;
+      font-size: 0.8rem;
       color: var(--muted);
       text-transform: uppercase;
       letter-spacing: 0.04em;
     }
 
-    ul.compact { margin: 0.4rem 0 0; padding-left: 1.2rem; }
-    ul.compact li { margin: 0.25rem 0; }
+    /* Details / Accordion */
+    details {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.7rem 1rem;
+      margin-bottom: 0.6rem;
+    }
+    details:last-child { margin-bottom: 0; }
+    summary {
+      cursor: pointer;
+      font-weight: 650;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: "+"; color: var(--muted); font-family: var(--mono); }
+    details[open] summary::after { content: "−"; color: var(--accent); }
+    details ul { margin: 0.65rem 0 0.2rem; padding-left: 1.2rem; }
+    details li { margin: 0.22rem 0; font-size: 0.9rem; }
+
+    ul.compact { margin: 0.35rem 0 0; padding-left: 1.2rem; }
+    ul.compact li { margin: 0.22rem 0; font-size: 0.91rem; }
+
+    .roadmap-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; }
+    .chk-done { color: var(--ok); font-family: var(--mono); margin-right: 0.35rem; }
+    .chk-todo { color: var(--muted); font-family: var(--mono); margin-right: 0.35rem; }
 
     footer {
       border-top: 1px solid var(--border);
       padding: 1.75rem 0 2.5rem;
       color: var(--muted);
-      font-size: 0.88rem;
+      font-size: 0.86rem;
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       gap: 0.75rem;
     }
 
-    @media (max-width: 720px) {
-      .grid-3, .grid-2 { grid-template-columns: 1fr; }
-      .nav-links { display: none; }
-      .hero { padding-top: 2.75rem; }
+    #to-top {
+      position: fixed;
+      right: 1rem;
+      bottom: 1rem;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 1rem;
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.15s;
+    }
+    #to-top.show { opacity: 1; pointer-events: auto; }
+    #to-top:hover { border-color: var(--accent-soft); }
+
+    @media (max-width: 760px) {
+      .grid-3, .grid-2, .tweak-list, .roadmap-grid { grid-template-columns: 1fr; }
+      .nav-links a:not(.keep) { display: none; }
+      .hero { padding-top: 2.6rem; }
     }
   </style>
 </head>
@@ -259,9 +490,11 @@
         <div class="nav-links">
           <a href="#quick-start">Quick Start</a>
           <a href="#pages">Pages</a>
+          <a href="#tweaks" class="keep">Tweaks</a>
           <a href="#cli">CLI</a>
           <a href="#compare">vs Wintoys</a>
-          <a href="https://github.com/SV-stark/CrimsonToys">GitHub</a>
+          <a href="#roadmap">Roadmap</a>
+          <button class="icon-btn" id="theme-toggle" type="button" title="Cycle theme: Auto / Dark / Light">Theme: Auto</button>
         </div>
       </nav>
     </div>
@@ -269,7 +502,7 @@
 
   <main id="top" class="wrap">
     <div class="hero">
-      <span class="badge">v0.0.2 · MIT · Windows 10/11 (x86-64)</span>
+      <span class="badge" id="release-badge">v0.0.2 · MIT · Windows 10/11 (x86-64)</span>
       <h1>CrimsonToys</h1>
       <p class="subtitle">
         A native Windows control center written entirely in
@@ -277,9 +510,9 @@
         No Electron, no .NET, no WebView, no telemetry.
       </p>
       <div class="actions">
-        <a class="btn primary" href="https://github.com/SV-stark/CrimsonToys/releases">Download Releases</a>
+        <a class="btn primary" id="release-link" href="https://github.com/SV-stark/CrimsonToys/releases">Download Releases</a>
         <a class="btn" href="https://github.com/SV-stark/CrimsonToys">View Source</a>
-        <a class="btn" href="#quick-start">Quick Start</a>
+        <a class="btn" href="#tweaks">Explore 59 Tweaks</a>
       </div>
       <div class="stats">
         <span><strong>2.17 MB</strong> GUI</span>
@@ -287,6 +520,17 @@
         <span><strong>59</strong> curated tweaks</span>
         <span><strong>11</strong> pages</span>
         <span><strong>0</strong> telemetry</span>
+      </div>
+      <div class="accent-bar" aria-label="Preview accent color">
+        <span>Accent:</span>
+        <button class="swatch" type="button" data-accent="#c41224|#e11d32" style="background:#c41224" title="Crimson" aria-label="Crimson" aria-pressed="true"></button>
+        <button class="swatch" type="button" data-accent="#4f46e5|#6366f1" style="background:#4f46e5" title="Indigo" aria-label="Indigo" aria-pressed="false"></button>
+        <button class="swatch" type="button" data-accent="#2563eb|#3b82f6" style="background:#2563eb" title="Blue" aria-label="Blue" aria-pressed="false"></button>
+        <button class="swatch" type="button" data-accent="#0d9488|#14b8a6" style="background:#0d9488" title="Teal" aria-label="Teal" aria-pressed="false"></button>
+        <button class="swatch" type="button" data-accent="#16a34a|#22c55e" style="background:#16a34a" title="Emerald" aria-label="Emerald" aria-pressed="false"></button>
+        <button class="swatch" type="button" data-accent="#d97706|#f59e0b" style="background:#d97706" title="Amber" aria-label="Amber" aria-pressed="false"></button>
+        <button class="swatch" type="button" data-accent="#e11d48|#f43f5e" style="background:#e11d48" title="Rose" aria-label="Rose" aria-pressed="false"></button>
+        <button class="swatch" type="button" data-accent="#475569|#64748b" style="background:#475569" title="Slate" aria-label="Slate" aria-pressed="false"></button>
       </div>
     </div>
 
@@ -307,56 +551,67 @@
       </div>
     </section>
 
-    <section id="whats-new">
-      <h2>New in v0.0.2</h2>
-      <div class="grid-2">
-        <div class="card">
-          <ul class="compact">
-            <li>Built-in tweak presets: <strong>Privacy</strong>, <strong>Gaming</strong>, and <strong>Minimal</strong></li>
-            <li>One-click <strong>Relaunch as Admin</strong> in standard-user banners</li>
-            <li>Live case-insensitive search on <strong>Services</strong> and <strong>Tweaks</strong></li>
-          </ul>
-        </div>
-        <div class="card">
-          <ul class="compact">
-            <li>Stable key-based TSV profiles (backward-compatible)</li>
-            <li>Lazy page loading &amp; batched single-spawn cleaner scan</li>
-            <li>10 unit tests in <code>core_tests.blood</code> &amp; lighter 1s Home polling</li>
-          </ul>
-        </div>
-      </div>
-    </section>
-
     <section id="quick-start">
-      <h2>Quick Start</h2>
+      <h2>Quick Start &amp; Launch Builder</h2>
       <div class="grid-2">
         <div class="card">
-          <h3>Run the GUI</h3>
-          <pre><code>.\CrimsonToys.exe
-.\CrimsonToys.exe 5         # Tweaks page
-.\CrimsonToys.exe 0 light   # Home, light theme</code></pre>
+          <h3>Launch Command Builder</h3>
+          <div class="builder-controls">
+            <label class="field">Page
+              <select id="b-page">
+                <option value="0">0 · Home</option>
+                <option value="1">1 · Apps</option>
+                <option value="2">2 · Services</option>
+                <option value="3">3 · Boost</option>
+                <option value="4">4 · Health</option>
+                <option value="5" selected>5 · Tweaks</option>
+                <option value="6">6 · Games</option>
+                <option value="7">7 · Editor</option>
+                <option value="8">8 · Media</option>
+                <option value="9">9 · Profiles</option>
+                <option value="10">10 · Settings</option>
+              </select>
+            </label>
+            <label class="field">Theme
+              <select id="b-theme">
+                <option value="">Default (Dark)</option>
+                <option value="light">Light</option>
+              </select>
+            </label>
+            <label class="field">
+              <input type="checkbox" id="b-admin"> Elevate (RunAs)
+            </label>
+          </div>
+          <div class="code-box">
+            <pre><code id="b-out">.\CrimsonToys.exe 5</code></pre>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
         </div>
         <div class="card">
           <h3>Build from source</h3>
-          <pre><code>blood check
+          <p class="muted small">Requires <a href="https://github.com/anomalyco/blood">Blood 0.0.30</a> on <code>PATH</code>.</p>
+          <div class="code-box">
+            <pre><code>blood check
 blood build crimsontoys.main -o CrimsonToys.exe
 blood build crimsontoys.cli.main -o cli.exe</code></pre>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
         </div>
       </div>
-      <p class="muted" style="margin-top:0.85rem;font-size:0.9rem;">
-        Runs unelevated by default. <code>HKCU</code> tweaks apply immediately; <code>HKLM</code> tweaks, service control, and SFC/DISM require administrator rights (use the in-app button or <code>Start-Process .\CrimsonToys.exe -Verb RunAs</code>).
+      <p class="muted small" style="margin-top:0.8rem;">
+        Runs unelevated by default. <code>HKCU</code> tweaks apply immediately; <code>HKLM</code> tweaks, service control, and SFC/DISM require administrator rights (use the in-app <strong>Relaunch as Admin</strong> button).
       </p>
     </section>
 
     <section id="pages">
-      <h2>Pages</h2>
+      <h2>11 Pages</h2>
       <div class="grid-3">
         <div class="card"><span class="num">0 · HOME</span><h3>Dashboard</h3><p class="muted">Live CPU, RAM, disk, uptime, battery, pending reboot, Health Score (0–100), quick actions.</p></div>
         <div class="card"><span class="num">1 · APPS</span><h3>Uninstaller</h3><p class="muted">Win32 <code>HKLM</code>/<code>WOW6432</code>/<code>HKCU</code> apps with alphabetical filter and vendor uninstallers.</p></div>
         <div class="card"><span class="num">2 · SERVICES</span><h3>Services</h3><p class="muted">CIM listing, live search, status filter, Start/Stop/Restart and startup mode via <code>sc.exe</code>.</p></div>
         <div class="card"><span class="num">3 · BOOST</span><h3>Power &amp; Startup</h3><p class="muted">Power plan switching, Ultimate Performance unlock, and reversible <code>Run</code> item backup.</p></div>
         <div class="card"><span class="num">4 · HEALTH</span><h3>Cleaner &amp; Repair</h3><p class="muted">6-target disk cleaner, score breakdown, SFC, DISM, and DNS flush.</p></div>
-        <div class="card"><span class="num">5 · TWEAKS</span><h3>59 Curated Tweaks</h3><p class="muted">8 categories (Ads, Privacy, Taskbar, Explorer, Desktop, Gaming, System, Search &amp; AI).</p></div>
+        <div class="card"><span class="num">5 · TWEAKS</span><h3>59 Curated Tweaks</h3><p class="muted">8 categories with live search, <code>[admin]</code> badges, and real-time registry read-back.</p></div>
         <div class="card"><span class="num">6 · GAMES</span><h3>Mini-Games</h3><p class="muted">Tic-Tac-Toe, Guess the Number, and Reaction Test (ms timing).</p></div>
         <div class="card"><span class="num">7 · EDITOR</span><h3>Scratch Note</h3><p class="muted">Saved to <code>Documents\CrimsonToys-note.txt</code> with quick Notepad launch.</p></div>
         <div class="card"><span class="num">8 · MEDIA</span><h3>Media Controls</h3><p class="muted">Global playback/volume key injection and streaming quick links.</p></div>
@@ -365,10 +620,32 @@ blood build crimsontoys.cli.main -o cli.exe</code></pre>
       </div>
     </section>
 
+    <section id="tweaks">
+      <div class="section-head">
+        <h2>Interactive Tweak Explorer</h2>
+        <span class="muted small" id="tweak-count">Showing 59 of 59 tweaks</span>
+      </div>
+      <div class="toolbar">
+        <input type="search" id="tweak-search" placeholder="Search 59 tweaks (press / to focus)…" aria-label="Search tweaks">
+        <button class="btn sm" id="export-tsv" type="button" title="Download matching tweaks as CrimsonToys-profile.tsv">Export TSV</button>
+      </div>
+      <div class="pills" id="cat-pills" aria-label="Filter by category"></div>
+      <div class="pills" id="filter-pills" aria-label="Filter by preset or privilege">
+        <button class="pill active" type="button" data-filter="all">All</button>
+        <button class="pill" type="button" data-filter="privacy">Preset: Privacy</button>
+        <button class="pill" type="button" data-filter="gaming">Preset: Gaming</button>
+        <button class="pill" type="button" data-filter="minimal">Preset: Minimal</button>
+        <button class="pill" type="button" data-filter="hkcu">Standard (HKCU)</button>
+        <button class="pill" type="button" data-filter="admin">Admin (HKLM)</button>
+      </div>
+      <div class="tweak-list" id="tweak-list"></div>
+    </section>
+
     <section id="cli">
       <h2>Headless CLI</h2>
-      <p class="muted">Companion <code>cli.exe</code> (0.75 MB) for scripting and diagnostics without the UI layer:</p>
-      <pre><code>.\cli.exe info      # OS, host, CPU, RAM, disk, GPU, uptime, battery, health
+      <p class="muted small">Companion <code>cli.exe</code> (0.75 MB) for scripting and diagnostics without the UI layer:</p>
+      <div class="code-box">
+        <pre><code>.\cli.exe info      # OS, host, CPU, RAM, disk, GPU, uptime, battery, health
 .\cli.exe apps      # installed app count + first 10 entries
 .\cli.exe svc       # service count + first 8 entries
 .\cli.exe power     # power plans
@@ -376,6 +653,8 @@ blood build crimsontoys.cli.main -o cli.exe</code></pre>
 .\cli.exe tweaks    # tweak catalog with live on/off state
 .\cli.exe clean     # cleaner target sizes in KB
 .\cli.exe debug     # raw registry / PowerShell diagnostics</code></pre>
+        <button class="copy-btn" type="button">Copy</button>
+      </div>
     </section>
 
     <section id="compare">
@@ -386,15 +665,84 @@ blood build crimsontoys.cli.main -o cli.exe</code></pre>
             <tr><th>Category</th><th>CrimsonToys (v0.0.2)</th><th>Wintoys</th></tr>
           </thead>
           <tbody>
-            <tr><td><strong>Stack</strong></td><td>Pure Blood (0.0.30), native code, zero runtime deps</td><td>C# / .NET + Windows App SDK</td></tr>
-            <tr><td><strong>Size</strong></td><td>2.17 MB GUI · 0.75 MB CLI (portable <code>.exe</code>)</td><td>Microsoft Store (App SDK / .NET runtime)</td></tr>
-            <tr><td><strong>License</strong></td><td>Open source (MIT)</td><td>Closed source, freemium</td></tr>
-            <tr><td><strong>Telemetry</strong></td><td>None — 100% local</td><td>Microsoft Store ecosystem</td></tr>
-            <tr><td><strong>CLI</strong></td><td>Yes (<code>cli.exe</code>)</td><td>GUI-only</td></tr>
-            <tr><td><strong>Apps</strong></td><td>Win32 apps, vendor uninstallers only</td><td>Win32 + Store/system apps, repair/move</td></tr>
-            <tr><td><strong>Tweaks</strong></td><td>59 curated tweaks + presets &amp; TSV profiles</td><td>Broader catalog + Docs links &amp; AI controls</td></tr>
+            <tr><td><strong>Language &amp; Runtime</strong></td><td>Pure Blood (0.0.30), native machine code, zero runtime deps</td><td>C# / .NET + Windows App SDK</td></tr>
+            <tr><td><strong>UI Stack</strong></td><td>PoraUI (v0.4.0) on Blood <code>ui</code> (Win32 + D3D12 + DirectWrite)</td><td>WinUI 3 (Fluent Design, Mica / Acrylic)</td></tr>
+            <tr><td><strong>Distribution</strong></td><td>Standalone 2.17 MB portable <code>.exe</code> (+ 0.75 MB CLI)</td><td>Microsoft Store (App SDK / .NET runtime)</td></tr>
+            <tr><td><strong>License &amp; Source</strong></td><td>Open source (<strong>MIT</strong>)</td><td>Closed source, freemium</td></tr>
+            <tr><td><strong>Telemetry / Accounts</strong></td><td>None — 100% local</td><td>Microsoft Store ecosystem</td></tr>
+            <tr><td><strong>Headless CLI</strong></td><td>Yes (<code>cli.exe</code>)</td><td>GUI-only</td></tr>
+            <tr><td><strong>Apps / Uninstaller</strong></td><td>Win32 apps, alphabetical filter, vendor uninstallers only</td><td>Win32 + Store/system apps, repair/move</td></tr>
+            <tr><td><strong>Power &amp; Startup</strong></td><td>Power plans + Ultimate Performance; reversible <code>DisabledRun</code> backup</td><td>Power plans, game boosts, startup impact analysis</td></tr>
+            <tr><td><strong>Tweaks &amp; Profiles</strong></td><td>59 curated tweaks + Privacy/Gaming/Minimal presets &amp; TSV profiles</td><td>Broader catalog + Docs links &amp; AI controls</td></tr>
+            <tr><td><strong>Built-in Extras</strong></td><td>3 mini-games, scratch Editor, global Media keys &amp; links</td><td>Focused strictly on system utilities</td></tr>
           </tbody>
         </table>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <h2>Architecture (7 Modules)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>File</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td><code>main.blood</code></td><td>GUI entry point; provides Win32 services and launches <code>ui.app.Runner</code></td></tr>
+            <tr><td><code>app.blood</code></td><td><code>State</code>, <code>Msg</code>, PoraUI page rendering, update logic, games, and tweak handlers</td></tr>
+            <tr><td><code>platform.blood</code></td><td>System info, apps, services, power plans, startup, cleaner, media, URLs</td></tr>
+            <tr><td><code>win.blood</code></td><td>Win32 FFI bindings (registry, kernel telemetry, shell, media keys), UTF-16 helpers</td></tr>
+            <tr><td><code>tweaks.blood</code></td><td>Data-driven 59-tweak catalog, categories, presets, and registry read/write helpers</td></tr>
+            <tr><td><code>cli.blood</code></td><td>Headless diagnostic entry (<code>crimsontoys.cli.main</code>)</td></tr>
+            <tr><td><code>core_tests.blood</code></td><td>10 unit tests covering health score, CPU%, sizing, filters, games, and presets</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="roadmap">
+      <h2>Roadmap &amp; Changelog</h2>
+      <div class="roadmap-grid">
+        <div class="card">
+          <h3>Completed</h3>
+          <ul class="compact" style="list-style:none;padding-left:0;">
+            <li><span class="chk-done">[x]</span>Native Win32 + D3D12 + DirectWrite GUI (8 accents)</li>
+            <li><span class="chk-done">[x]</span>Live Home telemetry, Health Score &amp; quick actions</li>
+            <li><span class="chk-done">[x]</span>Apps, Services (<code>sc.exe</code>), Power &amp; reversible Startup</li>
+            <li><span class="chk-done">[x]</span>6-target batched disk cleaner + SFC / DISM / DNS</li>
+            <li><span class="chk-done">[x]</span>59 tweaks + presets + key-based TSV profiles</li>
+            <li><span class="chk-done">[x]</span>One-click UAC relaunch &amp; headless CLI</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Planned</h3>
+          <ul class="compact" style="list-style:none;padding-left:0;">
+            <li><span class="chk-todo">[ ]</span>Expanded tweak catalog</li>
+            <li><span class="chk-todo">[ ]</span>Async cleaner disk scan</li>
+            <li><span class="chk-todo">[ ]</span>Multi-line editor with arbitrary file open/save</li>
+            <li><span class="chk-todo">[ ]</span>App repair/move, startup impact &amp; restore points</li>
+            <li><span class="chk-todo">[ ]</span>RAM / launch-time benchmarks vs Wintoys &amp; PowerToys</li>
+          </ul>
+        </div>
+      </div>
+
+      <div style="margin-top:1rem;">
+        <details open>
+          <summary>v0.0.2 — 2027-01-01</summary>
+          <ul>
+            <li>Added built-in tweak presets (<strong>Privacy</strong>, <strong>Gaming</strong>, <strong>Minimal</strong>) on Profiles page.</li>
+            <li>Added one-click <strong>Relaunch as Admin</strong> in standard-user banners on Home and Health.</li>
+            <li>Added live case-insensitive search bars to Services and Tweaks.</li>
+            <li>Added 10 unit tests in <code>core_tests.blood</code> and stable key-based TSV profiles.</li>
+            <li>Switched to lazy page loading, lighter 1s polling, and batched single-spawn cleaner scan.</li>
+            <li>Fixed 64-bit <code>REG_QWORD</code> truncation, <code>REG_EXPAND_SZ</code> expansion, and CPU counter guards.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>v0.0.1 — 2027-01-01</summary>
+          <ul>
+            <li>Initial release of CrimsonToys (renamed from BloodToys) in pure Blood <code>0.0.30</code> + PoraUI <code>v0.4.0</code>.</li>
+            <li>Delivered 11 GUI pages, 59 curated tweaks, reversible startup backup, and companion <code>cli.exe</code>.</li>
+          </ul>
+        </details>
       </div>
     </section>
   </main>
@@ -407,5 +755,276 @@ blood build crimsontoys.cli.main -o cli.exe</code></pre>
       <a href="https://github.com/SV-stark/CrimsonToys/releases">Releases</a>
     </span>
   </footer>
+
+  <button id="to-top" type="button" title="Back to top" aria-label="Back to top">↑</button>
+
+  <script>
+  (function () {
+    const CDM = "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager";
+    const ADV = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+    const PERSONALIZE = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+    const SEARCH = "Software\\Microsoft\\Windows\\CurrentVersion\\Search";
+    const HKCU_POL_EXPLORER = "Software\\Policies\\Microsoft\\Windows\\Explorer";
+    const HKLM_POL_SEARCH = "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search";
+
+    // Exact 59 tweaks from tweaks.blood: [cat, title, desc, hive, path, value, admin]
+    const TWEAKS = [
+      ["Ads & Suggestions", "Disable Start menu suggestions", "Stops Windows from showing suggested apps and content in the Start menu.", "HKCU", CDM, "SubscribedContent-338388Enabled", 0],
+      ["Ads & Suggestions", "Disable Settings app suggestions", "Removes suggested content cards inside the Settings app.", "HKCU", CDM, "SubscribedContent-338393Enabled", 0],
+      ["Ads & Suggestions", "Disable Windows welcome experience", "Stops the 'Let's finish setting up your device' screen after updates.", "HKCU", CDM, "SubscribedContent-310093Enabled", 0],
+      ["Ads & Suggestions", "Disable lock screen tips", "Removes Spotlight tips and fun facts from the lock screen.", "HKCU", CDM, "RotatingLockScreenOverlayEnabled", 0],
+      ["Ads & Suggestions", "Disable lock screen ads", "Turns off promotional content on the lock screen.", "HKCU", CDM, "SubscribedContent-338387Enabled", 0],
+      ["Ads & Suggestions", "Disable Settings pane suggestions", "Stops suggested tiles in the Settings home page.", "HKCU", CDM, "SystemPaneSuggestionsEnabled", 0],
+      ["Ads & Suggestions", "Disable pre-installed app suggestions", "Stops Windows recommending pre-installed apps.", "HKCU", CDM, "PreInstalledAppsEnabled", 0],
+      ["Ads & Suggestions", "Disable OEM app suggestions", "Stops manufacturer app promotions.", "HKCU", CDM, "OemPreInstalledAppsEnabled", 0],
+      ["Ads & Suggestions", "Disable silent app installs", "Prevents Windows from silently installing suggested apps.", "HKCU", CDM, "SilentInstalledAppsEnabled", 0],
+      ["Ads & Suggestions", "Disable post-update welcome screen", "Skips the soft landing page shown after feature updates.", "HKCU", CDM, "SoftLandingEnabled", 0],
+      ["Ads & Suggestions", "Disable Settings tips", "Turns off inline tips inside Settings.", "HKCU", CDM, "SubscribedContent-338389Enabled", 0],
+      ["Ads & Suggestions", "Disable lock screen notifications", "Hides toast notifications above the lock screen.", "HKCU", "Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings", "NOC_GLOBAL_SETTING_ALLOW_TOASTS_ABOVE_LOCK", 0],
+      ["Ads & Suggestions", "Disable online tips in Settings", "Stops Settings from fetching online help and suggestions.", "HKCU", "Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement", "ScoobeSystemSettingEnabled", 0],
+      ["Ads & Suggestions", "Disable Start menu recommendations", "Hides recommended files and tips in the Windows 11 Start menu.", "HKCU", ADV, "Start_IrisRecommendations", 0],
+      ["Ads & Suggestions", "Disable Start menu account notifications", "Stops account and OneDrive nudges in the Start menu.", "HKCU", ADV, "Start_AccountNotifications", 0],
+
+      ["Privacy", "Disable advertising ID", "Stops apps from using your advertising ID for tailored ads.", "HKCU", "Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo", "Enabled", 0],
+      ["Privacy", "Disable feedback requests", "Prevents Windows from asking for feedback.", "HKCU", "Software\\Microsoft\\Siuf\\Rules", "NumberOfSIUFInPeriod", 0],
+      ["Privacy", "Block location access", "Denies system-wide access to location.", "HKLM", "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\location", "Value", 1],
+      ["Privacy", "Block camera access", "Denies system-wide access to the camera.", "HKLM", "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\webcam", "Value", 1],
+      ["Privacy", "Block microphone access", "Denies system-wide access to the microphone.", "HKLM", "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone", "Value", 1],
+      ["Privacy", "Disable activity history feed", "Turns off the timeline / activity feed policy.", "HKLM", "SOFTWARE\\Policies\\Microsoft\\Windows\\System", "EnableActivityFeed", 1],
+      ["Privacy", "Disable publishing activities", "Stops Windows from publishing your activities.", "HKLM", "SOFTWARE\\Policies\\Microsoft\\Windows\\System", "PublishUserActivities", 1],
+      ["Privacy", "Disable uploading activities", "Stops uploading activity history to Microsoft.", "HKLM", "SOFTWARE\\Policies\\Microsoft\\Windows\\System", "UploadUserActivities", 1],
+      ["Privacy", "Disable telemetry (policy)", "Sets diagnostic data to the lowest level via policy.", "HKLM", "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection", "AllowTelemetry", 1],
+      ["Privacy", "Disable recent documents history", "Stops Explorer from keeping recent document history.", "HKCU", HKCU_POL_EXPLORER, "NoRecentDocsHistory", 0],
+      ["Privacy", "Disable tailored experiences", "Stops Windows using diagnostic data for personalised tips.", "HKCU", "Software\\Microsoft\\Windows\\CurrentVersion\\Privacy", "TailoredExperiencesWithDiagnosticDataEnabled", 0],
+      ["Privacy", "Disable device search history", "Turns off search history stored on the device.", "HKCU", SEARCH, "DeviceHistoryEnabled", 0],
+
+      ["Taskbar & Start", "Hide taskbar widgets", "Removes the Widgets button from the taskbar.", "HKCU", ADV, "TaskbarDa", 0],
+      ["Taskbar & Start", "Hide Chat icon", "Removes the Chat / Teams icon from the taskbar.", "HKCU", ADV, "TaskbarMn", 0],
+      ["Taskbar & Start", "Hide taskbar search box", "Hides the search box on the taskbar (0 hidden, 2 box).", "HKCU", SEARCH, "SearchboxTaskbarMode", 0],
+      ["Taskbar & Start", "Disable search highlights", "Turns off rotating search highlights on the taskbar.", "HKCU", "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings", "IsDynamicSearchBoxEnabled", 0],
+      ["Taskbar & Start", "Disable Bing web search in Start", "Stops Start menu searches from querying Bing.", "HKCU", HKCU_POL_EXPLORER, "DisableSearchBoxSuggestions", 0],
+      ["Taskbar & Start", "Hide Task View button", "Removes the Task View button from the taskbar.", "HKCU", ADV, "ShowTaskViewButton", 0],
+      ["Taskbar & Start", "Left-align taskbar", "Moves taskbar icons to the left (0 left, 1 centre).", "HKCU", ADV, "TaskbarAl", 0],
+
+      ["Explorer", "Show hidden files", "Makes hidden files and folders visible.", "HKCU", ADV, "Hidden", 0],
+      ["Explorer", "Show file extensions", "Shows file name extensions in Explorer.", "HKCU", ADV, "HideFileExt", 0],
+      ["Explorer", "Show seconds in clock", "Adds seconds to the taskbar clock.", "HKCU", ADV, "ShowSecondsInSystemClock", 0],
+      ["Explorer", "Disable Snap Assist suggestions", "Stops Snap Assist from suggesting other windows.", "HKCU", ADV, "SnapAssist", 0],
+      ["Explorer", "Hide OneDrive sync notifications", "Turns off sync provider notifications in Explorer.", "HKCU", ADV, "ShowSyncProviderNotifications", 0],
+      ["Explorer", "Enable long path support", "Allows Win32 paths longer than 260 characters.", "HKLM", "SYSTEM\\CurrentControlSet\\Control\\FileSystem", "LongPathsEnabled", 1],
+
+      ["Desktop & Visuals", "Dark mode for apps", "Switches app windows to the dark theme.", "HKCU", PERSONALIZE, "AppsUseLightTheme", 0],
+      ["Desktop & Visuals", "Dark mode for Windows", "Switches the Windows shell to the dark theme.", "HKCU", PERSONALIZE, "SystemUsesLightTheme", 0],
+      ["Desktop & Visuals", "Disable transparency effects", "Turns off Acrylic / transparency for better performance.", "HKCU", PERSONALIZE, "EnableTransparency", 0],
+      ["Desktop & Visuals", "Disable window animations", "Turns off the minimize / maximize animation.", "HKCU", "Control Panel\\Desktop\\WindowMetrics", "MinAnimate", 0],
+
+      ["Gaming", "Enable Game Mode", "Prioritises games when they are running.", "HKCU", "Software\\Microsoft\\GameBar", "AutoGameModeEnabled", 0],
+      ["Gaming", "Disable Game DVR recording", "Turns off background game capture.", "HKCU", "System\\GameConfigStore", "GameDVR_Enabled", 0],
+      ["Gaming", "Disable Game DVR app capture", "Stops the Game Bar from capturing your screen.", "HKCU", "Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "AppCaptureEnabled", 0],
+      ["Gaming", "Disable Game Bar startup panel", "Stops the Game Bar tip panel from appearing on launch.", "HKCU", "Software\\Microsoft\\GameBar", "ShowStartupPanel", 0],
+
+      ["System", "Disable power throttling", "Stops Windows from throttling background work.", "HKLM", "SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling", "PowerThrottlingOff", 1],
+      ["System", "Enable Storage Sense", "Lets Windows automatically free up disk space.", "HKCU", "Software\\Microsoft\\Windows\\CurrentVersion\\StorageSense\\Parameters\\StoragePolicy", "01", 0],
+      ["System", "Disable Delivery Optimization P2P", "Stops Windows Update from sharing updates with other PCs.", "HKLM", "SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization", "DODownloadMode", 1],
+      ["System", "NumLock on at boot", "Turns NumLock on when Windows starts.", "HKCU", "Control Panel\\Keyboard", "InitialKeyboardIndicators", 0],
+      ["System", "Disable Sticky Keys shortcut", "Prevents the Shift x5 Sticky Keys prompt.", "HKCU", "Control Panel\\Accessibility\\StickyKeys", "Flags", 0],
+      ["System", "Enable Memory Integrity (HVCI)", "Turns on core isolation / memory integrity (needs reboot).", "HKLM", "SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity", "Enabled", 1],
+      ["System", "Disable Remote Assistance", "Blocks solicited Remote Assistance connections.", "HKLM", "SYSTEM\\CurrentControlSet\\Control\\Remote Assistance", "fAllowToGetHelp", 1],
+
+      ["Search & AI", "Disable Cortana (policy)", "Turns off Cortana via policy.", "HKLM", HKLM_POL_SEARCH, "AllowCortana", 1],
+      ["Search & AI", "Disable web results in search", "Stops Windows Search from returning web results.", "HKLM", HKLM_POL_SEARCH, "ConnectedSearchUseWeb", 1],
+      ["Search & AI", "Disable Windows Copilot", "Turns off the Copilot button and assistant.", "HKCU", "Software\\Policies\\Microsoft\\Windows\\WindowsCopilot", "TurnOffWindowsCopilot", 0],
+      ["Search & AI", "Disable Recall (policy)", "Blocks Recall snapshot analysis via policy.", "HKLM", "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI", "DisableAIDataAnalysis", 1]
+    ];
+
+    function presetsFor(t) {
+      const cat = t[0], val = t[5], p = [];
+      if (cat === "Ads & Suggestions" || cat === "Privacy" || cat === "Search & AI") p.push("privacy");
+      if (cat === "Gaming" || val === "PowerThrottlingOff" || val === "EnableTransparency" || val === "MinAnimate") p.push("gaming");
+      if (cat === "Ads & Suggestions" || cat === "Taskbar & Start" || val === "Hidden" || val === "HideFileExt" || val === "LongPathsEnabled") p.push("minimal");
+      return p;
+    }
+
+    // Theme & accent persistence
+    const root = document.documentElement;
+    const themeBtn = document.getElementById("theme-toggle");
+    const themes = ["auto", "dark", "light"];
+    let tIdx = 0;
+    try {
+      const saved = localStorage.getItem("ct-theme");
+      if (saved && themes.indexOf(saved) >= 0) tIdx = themes.indexOf(saved);
+    } catch (e) {}
+    function applyTheme() {
+      const m = themes[tIdx];
+      if (m === "auto") root.removeAttribute("data-theme");
+      else root.setAttribute("data-theme", m);
+      themeBtn.textContent = "Theme: " + m[0].toUpperCase() + m.slice(1);
+    }
+    applyTheme();
+    themeBtn.addEventListener("click", () => {
+      tIdx = (tIdx + 1) % themes.length;
+      try { localStorage.setItem("ct-theme", themes[tIdx]); } catch (e) {}
+      applyTheme();
+    });
+
+    const swatches = document.querySelectorAll(".swatch");
+    function applyAccent(val) {
+      const parts = val.split("|");
+      root.style.setProperty("--accent-soft", parts[0]);
+      root.style.setProperty("--accent", parts[1]);
+      swatches.forEach(s => s.setAttribute("aria-pressed", s.dataset.accent === val ? "true" : "false"));
+    }
+    try {
+      const sa = localStorage.getItem("ct-accent");
+      if (sa) applyAccent(sa);
+    } catch (e) {}
+    swatches.forEach(s => s.addEventListener("click", () => {
+      applyAccent(s.dataset.accent);
+      try { localStorage.setItem("ct-accent", s.dataset.accent); } catch (e) {}
+    }));
+
+    // Copy buttons
+    document.querySelectorAll(".copy-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const text = btn.parentElement.querySelector("code").textContent;
+        if (!navigator.clipboard) return;
+        navigator.clipboard.writeText(text).then(() => {
+          btn.textContent = "Copied";
+          btn.classList.add("copied");
+          setTimeout(() => { btn.textContent = "Copy"; btn.classList.remove("copied"); }, 1200);
+        }).catch(() => {});
+      });
+    });
+
+    // Launch command builder
+    const bPage = document.getElementById("b-page");
+    const bTheme = document.getElementById("b-theme");
+    const bAdmin = document.getElementById("b-admin");
+    const bOut = document.getElementById("b-out");
+    function updateBuilder() {
+      const args = [bPage.value];
+      if (bTheme.value) args.push(bTheme.value);
+      const argStr = args.join(" ");
+      bOut.textContent = bAdmin.checked
+        ? `Start-Process .\\CrimsonToys.exe -ArgumentList '${argStr}' -Verb RunAs`
+        : `.\\CrimsonToys.exe ${argStr}`;
+    }
+    [bPage, bTheme, bAdmin].forEach(el => el.addEventListener("change", updateBuilder));
+
+    // Tweak explorer
+    const cats = ["All"].concat(Array.from(new Set(TWEAKS.map(t => t[0]))));
+    const catPills = document.getElementById("cat-pills");
+    const listEl = document.getElementById("tweak-list");
+    const countEl = document.getElementById("tweak-count");
+    const searchEl = document.getElementById("tweak-search");
+    let activeCat = "All", activeFilter = "all";
+
+    cats.forEach(c => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "pill" + (c === "All" ? " active" : "");
+      b.textContent = c === "All" ? `All (${TWEAKS.length})` : c;
+      b.addEventListener("click", () => {
+        activeCat = c;
+        catPills.querySelectorAll(".pill").forEach(p => p.classList.toggle("active", p === b));
+        renderTweaks();
+      });
+      catPills.appendChild(b);
+    });
+
+    document.querySelectorAll("#filter-pills .pill").forEach(b => {
+      b.addEventListener("click", () => {
+        activeFilter = b.dataset.filter;
+        document.querySelectorAll("#filter-pills .pill").forEach(p => p.classList.toggle("active", p === b));
+        renderTweaks();
+      });
+    });
+
+    function getFiltered() {
+      const q = searchEl.value.trim().toLowerCase();
+      return TWEAKS.filter(t => {
+        if (activeCat !== "All" && t[0] !== activeCat) return false;
+        const ps = presetsFor(t);
+        if (activeFilter === "admin" && !t[6]) return false;
+        if (activeFilter === "hkcu" && t[6]) return false;
+        if ((activeFilter === "privacy" || activeFilter === "gaming" || activeFilter === "minimal") && ps.indexOf(activeFilter) < 0) return false;
+        if (!q) return true;
+        return (t[0] + " " + t[1] + " " + t[2] + " " + t[3] + " " + t[5]).toLowerCase().indexOf(q) >= 0;
+      });
+    }
+
+    function esc(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function renderTweaks() {
+      const items = getFiltered();
+      countEl.textContent = `Showing ${items.length} of ${TWEAKS.length} tweaks`;
+      if (!items.length) {
+        listEl.innerHTML = `<div class="empty">No tweaks match your current filter.</div>`;
+        return;
+      }
+      listEl.innerHTML = items.map(t => {
+        const ps = presetsFor(t);
+        const hiveTag = t[6]
+          ? `<span class="tag admin">HKLM [admin]</span>`
+          : `<span class="tag">HKCU</span>`;
+        const pTags = ps.map(p => `<span class="tag preset">${p}</span>`).join("");
+        return `<article class="tweak-item">
+          <div class="tweak-top">
+            <div class="tweak-title">${esc(t[1])}</div>
+            ${hiveTag}
+          </div>
+          <div class="tweak-desc">${esc(t[2])}</div>
+          <div class="tags">
+            <span class="tag">${esc(t[0])}</span>
+            <span class="tag">${esc(t[5])}</span>
+            ${pTags}
+          </div>
+        </article>`;
+      }).join("");
+    }
+    searchEl.addEventListener("input", renderTweaks);
+    renderTweaks();
+
+    // Export TSV profile matching CrimsonToys v0.0.2 format (key \t on)
+    document.getElementById("export-tsv").addEventListener("click", () => {
+      const items = getFiltered();
+      const lines = items.map(t => `${t[3]}|${t[4]}|${t[5]}\t1`);
+      const blob = new Blob([lines.join("\n") + "\n"], { type: "text/tab-separated-values;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "CrimsonToys-profile.tsv";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+
+    // Keyboard shortcut '/' focuses tweak search
+    document.addEventListener("keydown", e => {
+      if (e.key === "/" && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
+        e.preventDefault();
+        searchEl.focus();
+        searchEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    });
+
+    // Scroll-to-top button
+    const toTop = document.getElementById("to-top");
+    window.addEventListener("scroll", () => {
+      toTop.classList.toggle("show", window.scrollY > 420);
+    }, { passive: true });
+    toTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+
+    // Progressive enhancement: live latest release tag
+    fetch("https://api.github.com/repos/SV-stark/CrimsonToys/releases/latest")
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        if (!d || !d.tag_name) return;
+        document.getElementById("release-badge").textContent = `${d.tag_name} · MIT · Windows 10/11 (x86-64)`;
+        if (d.html_url) document.getElementById("release-link").href = d.html_url;
+      })
+      .catch(() => {});
+  })();
+  </script>
 </body>
 </html>

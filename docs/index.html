@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CrimsonToys — Native Windows Control Center in Blood</title>
+  <meta name="description" content="A super lightweight, open-source native Windows 10/11 control center written in Blood with zero runtime dependencies and zero telemetry.">
+  <meta name="theme-color" content="#c41224">
+  <style>
+    :root {
+      --bg: #0c0c0e;
+      --surface: #141418;
+      --surface-2: #1b1b21;
+      --border: #26262f;
+      --text: #ededf0;
+      --muted: #9a9aa6;
+      --accent: #e11d32;
+      --accent-soft: #c41224;
+      --accent-bg: rgba(196, 18, 36, 0.14);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #fafafa;
+        --surface: #ffffff;
+        --surface-2: #f2f2f5;
+        --border: #e2e2e8;
+        --text: #141418;
+        --muted: #5a5a66;
+        --accent: #b80f20;
+        --accent-soft: #c41224;
+        --accent-bg: rgba(196, 18, 36, 0.08);
+      }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font: 15px/1.6 var(--sans);
+      color: var(--text);
+      background: var(--bg);
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre { font-family: var(--mono); font-size: 0.9em; }
+    code {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 0.1em 0.38em;
+      border-radius: 5px;
+    }
+    pre {
+      margin: 0.75rem 0 0;
+      padding: 0.9rem 1rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow-x: auto;
+      line-height: 1.5;
+    }
+    pre code { background: none; border: 0; padding: 0; }
+    .wrap { max-width: 940px; margin: 0 auto; padding: 0 1.25rem; }
+
+    /* Nav */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: color-mix(in srgb, var(--bg) 88%, transparent);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      height: 54px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: -0.02em;
+    }
+    .brand:hover { text-decoration: none; }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      background: var(--accent-soft);
+      display: inline-block;
+    }
+    .nav-links {
+      display: flex;
+      gap: 1.1rem;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    /* Hero */
+    .hero { padding: 4rem 0 2.5rem; text-align: center; }
+    .badge {
+      display: inline-block;
+      padding: 0.22rem 0.65rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-bg);
+      border: 1px solid color-mix(in srgb, var(--accent-soft) 35%, transparent);
+      border-radius: 999px;
+      margin-bottom: 1rem;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(2.1rem, 5vw, 3.25rem);
+      line-height: 1.1;
+      letter-spacing: -0.035em;
+    }
+    .subtitle {
+      max-width: 600px;
+      margin: 1rem auto 1.6rem;
+      color: var(--muted);
+      font-size: 1.06rem;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.7rem;
+    }
+    .btn {
+      display: inline-block;
+      padding: 0.6rem 1.15rem;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.94rem;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+    }
+    .btn:hover { text-decoration: none; border-color: var(--accent-soft); }
+    .btn.primary {
+      background: var(--accent-soft);
+      border-color: var(--accent-soft);
+      color: #fff;
+    }
+    .btn.primary:hover { background: var(--accent); }
+
+    /* Stats */
+    .stats {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.5rem 1.4rem;
+      margin-top: 2rem;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+    .stats strong { color: var(--text); font-weight: 650; }
+
+    /* Sections */
+    section { padding: 2.2rem 0; border-top: 1px solid var(--border); }
+    h2 {
+      margin: 0 0 1rem;
+      font-size: 1.35rem;
+      letter-spacing: -0.02em;
+    }
+    h3 { margin: 0 0 0.35rem; font-size: 1rem; }
+    p { margin: 0 0 0.8rem; }
+    .muted { color: var(--muted); }
+
+    /* Grids */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.9rem;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.9rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.05rem;
+    }
+    .card p:last-child { margin-bottom: 0; }
+    .card .num {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.91rem;
+      min-width: 540px;
+    }
+    th, td {
+      padding: 0.62rem 0.85rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: 0; }
+    th {
+      background: var(--surface-2);
+      font-weight: 650;
+      font-size: 0.83rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    ul.compact { margin: 0.4rem 0 0; padding-left: 1.2rem; }
+    ul.compact li { margin: 0.25rem 0; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.75rem 0 2.5rem;
+      color: var(--muted);
+      font-size: 0.88rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    @media (max-width: 720px) {
+      .grid-3, .grid-2 { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+      .hero { padding-top: 2.75rem; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <nav>
+        <a class="brand" href="#top"><span class="dot" aria-hidden="true"></span>CrimsonToys</a>
+        <div class="nav-links">
+          <a href="#quick-start">Quick Start</a>
+          <a href="#pages">Pages</a>
+          <a href="#cli">CLI</a>
+          <a href="#compare">vs Wintoys</a>
+          <a href="https://github.com/SV-stark/CrimsonToys">GitHub</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="wrap">
+    <div class="hero">
+      <span class="badge">v0.0.2 · MIT · Windows 10/11 (x86-64)</span>
+      <h1>CrimsonToys</h1>
+      <p class="subtitle">
+        A native Windows control center written entirely in
+        <a href="https://github.com/anomalyco/blood">Blood</a> with direct Win32 FFI.
+        No Electron, no .NET, no WebView, no telemetry.
+      </p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/SV-stark/CrimsonToys/releases">Download Releases</a>
+        <a class="btn" href="https://github.com/SV-stark/CrimsonToys">View Source</a>
+        <a class="btn" href="#quick-start">Quick Start</a>
+      </div>
+      <div class="stats">
+        <span><strong>2.17 MB</strong> GUI</span>
+        <span><strong>0.75 MB</strong> CLI</span>
+        <span><strong>59</strong> curated tweaks</span>
+        <span><strong>11</strong> pages</span>
+        <span><strong>0</strong> telemetry</span>
+      </div>
+    </div>
+
+    <section>
+      <div class="grid-3">
+        <div class="card">
+          <h3>Pure Blood + Win32</h3>
+          <p class="muted">UI built with <a href="https://github.com/Porabuild/PoraUI">PoraUI v0.4.0</a> on Blood's <code>ui</code> toolkit (Win32 + D3D12 + DirectWrite) with direct <code>advapi32</code>, <code>kernel32</code>, <code>shell32</code>, and <code>user32</code> FFI.</p>
+        </div>
+        <div class="card">
+          <h3>Tiny &amp; Portable</h3>
+          <p class="muted">Standalone native binary with zero runtime dependencies, plus a companion headless <code>cli.exe</code> for scripting and diagnostics.</p>
+        </div>
+        <div class="card">
+          <h3>Safe &amp; Reversible</h3>
+          <p class="muted">100% local. Uninstall launches vendor uninstallers only. Disabled startup items are backed up in <code>HKCU\Software\CrimsonToys\DisabledRun</code> for clean restore.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="whats-new">
+      <h2>New in v0.0.2</h2>
+      <div class="grid-2">
+        <div class="card">
+          <ul class="compact">
+            <li>Built-in tweak presets: <strong>Privacy</strong>, <strong>Gaming</strong>, and <strong>Minimal</strong></li>
+            <li>One-click <strong>Relaunch as Admin</strong> in standard-user banners</li>
+            <li>Live case-insensitive search on <strong>Services</strong> and <strong>Tweaks</strong></li>
+          </ul>
+        </div>
+        <div class="card">
+          <ul class="compact">
+            <li>Stable key-based TSV profiles (backward-compatible)</li>
+            <li>Lazy page loading &amp; batched single-spawn cleaner scan</li>
+            <li>10 unit tests in <code>core_tests.blood</code> &amp; lighter 1s Home polling</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="quick-start">
+      <h2>Quick Start</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Run the GUI</h3>
+          <pre><code>.\CrimsonToys.exe
+.\CrimsonToys.exe 5         # Tweaks page
+.\CrimsonToys.exe 0 light   # Home, light theme</code></pre>
+        </div>
+        <div class="card">
+          <h3>Build from source</h3>
+          <pre><code>blood check
+blood build crimsontoys.main -o CrimsonToys.exe
+blood build crimsontoys.cli.main -o cli.exe</code></pre>
+        </div>
+      </div>
+      <p class="muted" style="margin-top:0.85rem;font-size:0.9rem;">
+        Runs unelevated by default. <code>HKCU</code> tweaks apply immediately; <code>HKLM</code> tweaks, service control, and SFC/DISM require administrator rights (use the in-app button or <code>Start-Process .\CrimsonToys.exe -Verb RunAs</code>).
+      </p>
+    </section>
+
+    <section id="pages">
+      <h2>Pages</h2>
+      <div class="grid-3">
+        <div class="card"><span class="num">0 · HOME</span><h3>Dashboard</h3><p class="muted">Live CPU, RAM, disk, uptime, battery, pending reboot, Health Score (0–100), quick actions.</p></div>
+        <div class="card"><span class="num">1 · APPS</span><h3>Uninstaller</h3><p class="muted">Win32 <code>HKLM</code>/<code>WOW6432</code>/<code>HKCU</code> apps with alphabetical filter and vendor uninstallers.</p></div>
+        <div class="card"><span class="num">2 · SERVICES</span><h3>Services</h3><p class="muted">CIM listing, live search, status filter, Start/Stop/Restart and startup mode via <code>sc.exe</code>.</p></div>
+        <div class="card"><span class="num">3 · BOOST</span><h3>Power &amp; Startup</h3><p class="muted">Power plan switching, Ultimate Performance unlock, and reversible <code>Run</code> item backup.</p></div>
+        <div class="card"><span class="num">4 · HEALTH</span><h3>Cleaner &amp; Repair</h3><p class="muted">6-target disk cleaner, score breakdown, SFC, DISM, and DNS flush.</p></div>
+        <div class="card"><span class="num">5 · TWEAKS</span><h3>59 Curated Tweaks</h3><p class="muted">8 categories (Ads, Privacy, Taskbar, Explorer, Desktop, Gaming, System, Search &amp; AI).</p></div>
+        <div class="card"><span class="num">6 · GAMES</span><h3>Mini-Games</h3><p class="muted">Tic-Tac-Toe, Guess the Number, and Reaction Test (ms timing).</p></div>
+        <div class="card"><span class="num">7 · EDITOR</span><h3>Scratch Note</h3><p class="muted">Saved to <code>Documents\CrimsonToys-note.txt</code> with quick Notepad launch.</p></div>
+        <div class="card"><span class="num">8 · MEDIA</span><h3>Media Controls</h3><p class="muted">Global playback/volume key injection and streaming quick links.</p></div>
+        <div class="card"><span class="num">9 · PROFILES</span><h3>Presets &amp; TSV</h3><p class="muted">Privacy, Gaming &amp; Minimal presets plus TSV export/import in <code>Documents</code>.</p></div>
+        <div class="card"><span class="num">10 · SETTINGS</span><h3>Appearance</h3><p class="muted">Light/dark theme toggle, 8 PoraUI accents, build info, and safety notes.</p></div>
+      </div>
+    </section>
+
+    <section id="cli">
+      <h2>Headless CLI</h2>
+      <p class="muted">Companion <code>cli.exe</code> (0.75 MB) for scripting and diagnostics without the UI layer:</p>
+      <pre><code>.\cli.exe info      # OS, host, CPU, RAM, disk, GPU, uptime, battery, health
+.\cli.exe apps      # installed app count + first 10 entries
+.\cli.exe svc       # service count + first 8 entries
+.\cli.exe power     # power plans
+.\cli.exe startup   # startup items
+.\cli.exe tweaks    # tweak catalog with live on/off state
+.\cli.exe clean     # cleaner target sizes in KB
+.\cli.exe debug     # raw registry / PowerShell diagnostics</code></pre>
+    </section>
+
+    <section id="compare">
+      <h2>CrimsonToys vs Wintoys</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Category</th><th>CrimsonToys (v0.0.2)</th><th>Wintoys</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Stack</strong></td><td>Pure Blood (0.0.30), native code, zero runtime deps</td><td>C# / .NET + Windows App SDK</td></tr>
+            <tr><td><strong>Size</strong></td><td>2.17 MB GUI · 0.75 MB CLI (portable <code>.exe</code>)</td><td>Microsoft Store (App SDK / .NET runtime)</td></tr>
+            <tr><td><strong>License</strong></td><td>Open source (MIT)</td><td>Closed source, freemium</td></tr>
+            <tr><td><strong>Telemetry</strong></td><td>None — 100% local</td><td>Microsoft Store ecosystem</td></tr>
+            <tr><td><strong>CLI</strong></td><td>Yes (<code>cli.exe</code>)</td><td>GUI-only</td></tr>
+            <tr><td><strong>Apps</strong></td><td>Win32 apps, vendor uninstallers only</td><td>Win32 + Store/system apps, repair/move</td></tr>
+            <tr><td><strong>Tweaks</strong></td><td>59 curated tweaks + presets &amp; TSV profiles</td><td>Broader catalog + Docs links &amp; AI controls</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <span>MIT © <a href="https://github.com/SV-stark">SV-stark</a> · Built with <a href="https://github.com/anomalyco/blood">Blood</a> &amp; <a href="https://github.com/Porabuild/PoraUI">PoraUI</a></span>
+    <span>
+      <a href="https://github.com/SV-stark/CrimsonToys/blob/main/CHANGELOG.md">Changelog</a> ·
+      <a href="https://github.com/SV-stark/CrimsonToys/blob/main/LICENSE">License</a> ·
+      <a href="https://github.com/SV-stark/CrimsonToys/releases">Releases</a>
+    </span>
+  </footer>
+</body>
+</html>
